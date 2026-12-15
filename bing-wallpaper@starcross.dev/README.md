@@ -47,7 +47,7 @@ The tooltip shows the title, the credit and the date.
 <table><tr>
 <td valign="top">
 
-Choose one of three in the menu: **Follow Bing's daily picture**, **Change the picture every N minutes** (goes through your saved pictures) or **Keep this picture**.
+Choose one of three in the menu: **Follow Bing daily**, **Every few minutes** (goes through your saved pictures) or **Keep this one**. (The menu was redesigned after these pictures were made.)
 
 Set how often right in the menu: type the minutes or use **−** / **+**. Choose **In order** (newest to oldest, then
 again) or **Random**.
@@ -62,7 +62,7 @@ again) or **Random**.
 <tr>
 <td width="33%" valign="top"><img src="docs/i-sun.svg" width="52" alt=""><br><b>Today's picture</b><br>As soon as Bing publishes it, in the largest size (UHD, 4K or more) or 1920 × 1080.</td>
 <td width="33%" valign="top"><img src="docs/i-calendar.svg" width="52" alt=""><br><b>Every day is kept</b><br>Saved as <code>YYYYMMDD.jpg</code> for as many days as you like. Older days than Bing lists stay available.</td>
-<td width="33%" valign="top"><img src="docs/i-gallery.svg" width="52" alt=""><br><b>Gallery</b><br>Newest first, three to a row, scrolls. <b>↓</b> marks a day not downloaded yet; it comes when you choose it.</td>
+<td width="33%" valign="top"><img src="docs/i-gallery.svg" width="52" alt=""><br><b>Gallery</b><br>Newest first, three to a row, scrolls. <b>not saved</b> marks a day not downloaded yet; it comes when you choose it.</td>
 </tr>
 <tr>
 <td valign="top"><img src="docs/i-eye.svg" width="52" alt=""><br><b>Live preview</b><br>Thumbnail at once, full picture a moment later, cross-fades. Can be switched off.</td>

@@ -13,6 +13,7 @@ const Settings = imports.ui.settings;
 const Soup = imports.gi.Soup;
 const St = imports.gi.St;
 const Tooltips = imports.ui.tooltips;
+const NK = require('./nk');
 
 const UUID = 'bing-wallpaper@starcross.dev';
 Gettext.bindtextdomain(UUID, GLib.get_home_dir() + '/.local/share/locale');
@@ -288,6 +289,7 @@ class BingWallpaperApplet extends Applet.IconApplet {
         let pending = 2, fresh = false, failed = false;
         const finish = () => {
             if (--pending) return;
+            this._setTrouble(failed && !fresh);
             if (failed && !fresh) {
                 this._checkId = this._after(RETRY_SECONDS[Math.min(this.retry++, RETRY_SECONDS.length - 1)], () => this._update(false));
                 return;
@@ -521,70 +523,86 @@ class BingWallpaperApplet extends Applet.IconApplet {
     }
 
     // ---------- the menu ----------
+    // What am I looking at, how does it change, which others are there; the rest is in the footer.
     _buildMenu() {
-        const head = new PopupMenu.PopupBaseMenuItem({reactive: false});
-        const box = new St.BoxLayout({vertical: true, style: 'spacing: 2px; max-width: 520px;'});
-        this._title = new St.Label({style: 'font-weight: bold; font-size: 1.05em;'});
-        this._copyright = new St.Label({style: 'font-size: 0.9em; opacity: 0.75;'});
-        for (const l of [this._title, this._copyright]) l.clutter_text.line_wrap = true;
-        box.add_child(this._title);
-        box.add_child(this._copyright);
-        head.addActor(box, {expand: true});
-        this.menu.addMenuItem(head);
+        this.menu.box.add_style_class_name('nk-menu');
+        this.menu.box.add_style_class_name('bw-menu');
 
-        // ◀ date ▶   today   more about it
-        const bar = new PopupMenu.PopupBaseMenuItem({reactive: false});
-        const row = new St.BoxLayout({style: 'spacing: 6px;', x_expand: true});
-        const button = (icon, tip, fn) => {
-            const b = new St.Button({style_class: 'menu-favorites-button', can_focus: true, reactive: true,
-                child: new St.Icon({icon_name: icon, icon_type: St.IconType.SYMBOLIC, icon_size: 16})});
-            b.connect('clicked', fn);
-            new Tooltips.Tooltip(b, tip);
-            b.accessible_name = tip;
-            return b;
-        };
-        row.add_child(button('go-previous-symbolic', _('Older picture'), () => this._step(-1)));
-        this._dateLabel = new St.Label({y_align: Clutter.ActorAlign.CENTER, style: 'min-width: 140px; text-align: center;'});
-        row.add_child(this._dateLabel);
-        row.add_child(button('go-next-symbolic', _('Newer picture'), () => this._step(1)));
-        row.add_child(new St.Widget({x_expand: true}));
-        row.add_child(button('go-home-symbolic', _("Today's picture"), () => this._today()));
-        row.add_child(button('dialog-information-symbolic', _('About this picture'), () => {
+        const head = NK.host('bw-now-item');
+        const now = new St.BoxLayout({style_class: 'bw-now'});
+        this._nowPic = new St.Bin({style_class: 'bw-now-pic', y_align: St.Align.START});
+        const text = new St.BoxLayout({vertical: true, style_class: 'bw-now-text'});
+        this._when = NK.label('', 'nk-section-title');
+        this._title = NK.wrapLabel('', 'nk-title bw-title');
+        this._copyright = NK.wrapLabel('', 'nk-sub bw-about');
+        this._older = NK.button({icon: 'go-previous-symbolic', tip: _('Older picture'), onClick: () => this._step(-1)});
+        this._newer = NK.button({icon: 'go-next-symbolic', tip: _('Newer picture'), onClick: () => this._step(1)});
+        this._about = NK.button({label: _('About this picture'), onClick: () => {
             const e = this.index[this._currentKey()];
+            this.menu.close();
             if (e && e.link) Gio.app_info_launch_default_for_uri(e.link, null);
-        }));
-        row.add_child(button('folder-pictures-symbolic', _('Open the folder of saved pictures'), () => {
-            Gio.app_info_launch_default_for_uri(GLib.filename_to_uri(this.dir, null), null);
-        }));
-        bar.addActor(row, {expand: true});
-        this.menu.addMenuItem(bar);
+        }});
+        const buttons = new St.BoxLayout({style_class: 'bw-buttons'});
+        for (const b of [this._older, this._newer, this._about]) buttons.add_child(b);
+        for (const l of [this._when, this._title, this._copyright]) text.add_child(l);
+        text.add_child(new St.Widget({y_expand: true}));
+        text.add_child(buttons);
+        now.add_child(this._nowPic);
+        now.add_child(text);
+        head.addActor(now, {expand: true, span: -1});
+        this.menu.addMenuItem(head);
+        this._nowItem = head;
+
+        // nothing saved yet: waiting, or no connection
+        this._empty = new NK.Empty('bing-wallpaper', '', ' ');
+        this.menu.addMenuItem(this._empty.item);
+
+        // only when the last look at Bing failed
+        this._trouble = NK.host('bw-trouble-item');
+        const row = new St.BoxLayout({style_class: 'bw-trouble'});
+        row.add_child(NK.icon('dialog-warning-symbolic', 16, 'bw-trouble-icon'));
+        this._troubleText = NK.label('', '', {x_expand: true});
+        row.add_child(this._troubleText);
+        this._retryButton = NK.button({label: _('Try again'), onClick: () => {
+            this._troubleText.text = _('Looking for a new picture…');
+            this._update(true);
+        }});
+        row.add_child(this._retryButton);
+        this._trouble.addActor(row, {expand: true, span: -1});
+        this.menu.addMenuItem(this._trouble);
+
+        this.menu.addMenuItem(new NK.Section(_('Change the picture')).item);
+        this._modes = new NK.Segmented([
+            {id: 'today', label: _('Follow Bing daily'), icon: 'x-office-calendar-symbolic'},
+            {id: 'slideshow', label: _('Every few minutes'), icon: 'media-playlist-shuffle-symbolic'},
+            {id: 'fixed', label: _('Keep this one'), icon: 'bw-pin-symbolic'},
+        ], this.mode, value => this._setMode(value));
+        this._modesItem = this._modes.asItem();
+        this.menu.addMenuItem(this._modesItem);
+        this._slideshowItem = this._slideshowRow();
+        this.menu.addMenuItem(this._slideshowItem);
+        const hint = NK.host('nk-hint-item');
+        this._hint = NK.label('', 'nk-sub');
+        hint.addActor(this._hint, {expand: true, span: -1});
+        this.menu.addMenuItem(hint);
 
         // the gallery: newest first, three in a row, scrolls
-        const galleryItem = new PopupMenu.PopupBaseMenuItem({reactive: false});
-        this._scroll = new St.ScrollView({style: `max-height: ${3 * (THUMB_H + 34)}px;`, x_fill: true, y_fill: false,
+        this._gallerySection = new NK.Section(_('Pictures'), ' ');
+        this.menu.addMenuItem(this._gallerySection.item);
+        this._galleryItem = NK.host('bw-gallery-item');
+        this._scroll = new St.ScrollView({style_class: 'bw-scroll', x_fill: true, y_fill: false,
             hscrollbar_policy: St.PolicyType.NEVER, vscrollbar_policy: St.PolicyType.AUTOMATIC});
-        this._grid = new St.BoxLayout({vertical: true, style: 'spacing: 8px;'});
+        this._grid = new St.BoxLayout({vertical: true, style_class: 'bw-grid'});
         this._scroll.add_actor(this._grid);
-        galleryItem.addActor(this._scroll, {expand: true});
-        this.menu.addMenuItem(galleryItem);
+        this._galleryItem.addActor(this._scroll, {expand: true, span: -1});
+        this.menu.addMenuItem(this._galleryItem);
         this._thumbs = new Map();
 
-        this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
-        // one of three: the minutes and the order belong to the second and show only with it
-        this._modeItems = {};
-        for (const value of ['today', 'slideshow', 'fixed']) {
-            const item = new PopupMenu.PopupIndicatorMenuItem('');
-            item.setOrnament(PopupMenu.OrnamentType.DOT, this.mode === value);
-            item.actor.accessible_role = imports.gi.Atk.Role.RADIO_MENU_ITEM;
-            item.activate = () => this._setMode(value);      // the menu stays open
-            this._modeItems[value] = item;
-            this.menu.addMenuItem(item);
-            if (value === 'slideshow') {
-                this._slideshowItem = this._slideshowRow();
-                this._slideshowItem.actor.remove_style_pseudo_class('insensitive');   // it is in use, not greyed out
-                this.menu.addMenuItem(this._slideshowItem);
-            }
-        }
+        this.menu.addMenuItem(NK.footer(this.menu, [
+            {label: _('Wallpaper settings'), icon: 'xsi-preferences-symbolic', onClick: () => this.configureApplet()},
+            {label: _('Open the folder of saved pictures'), icon: 'folder-pictures-symbolic', onClick: () =>
+                Gio.app_info_launch_default_for_uri(GLib.filename_to_uri(this.dir, null), null)},
+        ]));
         this._syncMode();
     }
 
@@ -598,34 +616,21 @@ class BingWallpaperApplet extends Applet.IconApplet {
     }
 
     _syncMode() {
-        if (!this._modeItems) return;
-        const n = this.slideshowMinutes;
-        const text = {
-            today: _("Follow Bing's daily picture"),
-            slideshow: n === 1 ? _('Change the picture every minute') : _('Change the picture every %d minutes').replace('%d', n),
-            fixed: _('Keep this picture'),
-        };
-        for (const [value, item] of Object.entries(this._modeItems)) {
-            item.label.text = text[value];
-            item.setOrnament(PopupMenu.OrnamentType.DOT, this.mode === value);
-        }
+        if (!this._modes) return;
+        this._modes.select(this.mode);
+        this._hint.text = {
+            today: _('A new picture appears by itself each day.'),
+            slideshow: _('Goes through the pictures saved on this computer.'),
+            fixed: _('This picture stays until you choose another.'),
+        }[this.mode] || '';
         this._slideshowItem.actor.visible = this.mode === 'slideshow';
     }
 
-    // every [ − 30 + ] minutes      [ In order | Random ]
+    // Every [ − 30 + ] minutes      [ In order | Random ]
     _slideshowRow() {
-        const item = new PopupMenu.PopupBaseMenuItem({reactive: false});
-        const row = new St.BoxLayout({style: 'spacing: 6px;', x_expand: true});
-        const text = t => new St.Label({text: t, y_align: Clutter.ActorAlign.CENTER});
-        const small = (icon, tip, fn) => {
-            const b = new St.Button({can_focus: true, reactive: true, style_class: 'menu-favorites-button',
-                child: new St.Icon({icon_name: icon, icon_type: St.IconType.SYMBOLIC, icon_size: 14})});
-            b.connect('clicked', fn);
-            b.accessible_name = tip;
-            return b;
-        };
-        this._minutesEntry = new St.Entry({can_focus: true,
-            style: 'width: 52px; text-align: center; padding: 3px 4px; border: 1px solid rgba(128,128,128,0.55); border-radius: 6px;'});
+        const item = NK.host('bw-slideshow-item');
+        const row = new St.BoxLayout({style_class: 'bw-slideshow'});
+        this._minutesEntry = new St.Entry({can_focus: true, style_class: 'bw-minutes', y_align: Clutter.ActorAlign.CENTER});
         this._minutesEntry.accessible_name = _('Minutes between pictures');
         const setMinutes = n => {
             n = Math.max(1, Math.min(1440, Math.round(n) || this.slideshowMinutes));
@@ -635,29 +640,29 @@ class BingWallpaperApplet extends Applet.IconApplet {
             if (this.mode === 'slideshow') this._onModeChanged();   // the new interval counts from now
         };
         const ct = this._minutesEntry.clutter_text;
+        ct.x_expand = true;
+        this._minutesEntry.x_expand = false;
+        ct.x_align = Clutter.ActorAlign.CENTER;
         ct.connect('text-changed', () => {
             const digits = ct.text.replace(/\D/g, '').slice(0, 4);
             if (digits !== ct.text) ct.text = digits;
         });
         ct.connect('activate', () => setMinutes(parseInt(ct.text)));
         ct.connect('key-focus-out', () => setMinutes(parseInt(ct.text)));
-        row.add_child(text(_('Every')));
-        row.add_child(small('list-remove-symbolic', _('Fewer minutes'), () => setMinutes(this.slideshowMinutes - (this.slideshowMinutes > 10 ? 5 : 1))));
+        row.add_child(NK.label(_('Every')));
+        row.add_child(NK.button({icon: 'list-remove-symbolic', tip: _('Fewer minutes'),
+            onClick: () => setMinutes(this.slideshowMinutes - (this.slideshowMinutes > 10 ? 5 : 1))}));
         row.add_child(this._minutesEntry);
-        row.add_child(small('list-add-symbolic', _('More minutes'), () => setMinutes(this.slideshowMinutes + (this.slideshowMinutes >= 10 ? 5 : 1))));
-        row.add_child(text(_('minutes')));
+        row.add_child(NK.button({icon: 'list-add-symbolic', tip: _('More minutes'),
+            onClick: () => setMinutes(this.slideshowMinutes + (this.slideshowMinutes >= 10 ? 5 : 1))}));
+        row.add_child(NK.label(_('minutes')));
         row.add_child(new St.Widget({x_expand: true}));
-        this._orderButtons = {};
-        const seg = new St.BoxLayout({style: 'spacing: 0;'});
-        for (const [value, label] of [['newest', _('In order')], ['random', _('Random')]]) {
-            const b = new St.Button({label, can_focus: true, reactive: true, track_hover: true});
-            b.connect('notify::hover', () => this._syncSlideshowRow());
-            b.connect('clicked', () => { this.slideshowOrder = value; this._syncSlideshowRow(); });
-            this._orderButtons[value] = b;
-            seg.add_child(b);
-        }
-        row.add_child(seg);
-        item.addActor(row, {expand: true});
+        this._orderChoice = new NK.Segmented([{id: 'newest', label: _('In order')}, {id: 'random', label: _('Random')}],
+            this.slideshowOrder, value => { this.slideshowOrder = value; });
+        this._orderChoice.actor.x_expand = false;
+        this._orderChoice.actor.add_style_class_name('bw-order');
+        row.add_child(this._orderChoice.actor);
+        item.addActor(row, {expand: true, span: -1});
         this._syncSlideshowRow();
         return item;
     }
@@ -665,35 +670,58 @@ class BingWallpaperApplet extends Applet.IconApplet {
     _syncSlideshowRow() {
         if (!this._minutesEntry) return;
         if (!this._minutesEntry.clutter_text.has_key_focus()) this._minutesEntry.text = String(this.slideshowMinutes);
-        for (const [value, b] of Object.entries(this._orderButtons)) {
-            const on = this.slideshowOrder === value;
-            b.accessible_role = imports.gi.Atk.Role.RADIO_BUTTON;
-            b.style = `padding: 3px 12px; border: 1px solid rgba(128,128,128,0.55); ` +
-                (value === 'newest' ? 'border-radius: 6px 0 0 6px;' : 'border-radius: 0 6px 6px 0; border-left-width: 0;') +
-                (on ? ' background-color: rgba(128,128,128,0.45); font-weight: bold;'
-                    : ` background-color: rgba(128,128,128,${b.hover ? 0.2 : 0});`);
-            b.opacity = on || b.hover ? 255 : 190;
-        }
+        if (this._orderChoice) this._orderChoice.select(this.slideshowOrder);
     }
 
+    // the last look at Bing: null while it is fine
+    _setTrouble(on) {
+        this._failed = on;
+        this._refreshHeader();
+    }
+
+    _dayName(key) {
+        const day = n => GLib.DateTime.new_now_local().add_days(n).format('%Y%m%d');
+        return key === day(0) ? _('Today') : key === day(-1) ? _('Yesterday') : dateLabel(key).replace(/ \d{4}$/, '');
+    }
+
+    // the picture on the desktop; while another one is previewed, that one
     _refreshHeader() {
         if (!this._title) return;
-        const key = this._currentKey();
+        const current = this._currentKey();
+        const previewed = this._hovered && this.index[this._hovered] && this._hovered !== current ? this._hovered : null;
+        const key = previewed || current;
         const e = key ? this.index[key] : null;
+        for (const i of [this._nowItem, this._modesItem, this._gallerySection.item, this._galleryItem]) i.actor.visible = !!e || i === this._modesItem;
+        this._empty.item.actor.visible = !e;
+        this._trouble.actor.visible = !!e && !!this._failed;
+        this._troubleText.text = _('Bing could not be reached. Your saved pictures still work.');
+        if (!e) {
+            this._empty.title.text = this._failed ? _('Bing could not be reached') : _('Getting the first picture…');
+            this._empty.hint.text = this._failed ? _('Check the internet connection. It is tried again by itself in a few minutes.') : _('It appears here and on the desktop in a moment.');
+            this._syncMode();
+            return;
+        }
         // without a title the description takes its place, and only the credit stays below it
-        const credit = e ? (e.copyright.match(/\(©[^)]*\)\s*$/) || [''])[0] : '';
-        this._title.text = e ? (e.title || e.copyright.replace(credit, '').trim()) : _('Waiting for the first picture…');
-        this._copyright.text = e ? (e.title ? e.copyright : credit) : '';
-        let label = key ? dateLabel(key) : '';
-        if (this.mode === 'today') label = `${label}  ·  ${_('daily')}`;
-        else if (this.mode === 'slideshow') label = `${label}  ·  ${_('changing')}`;
-        this._dateLabel.text = label;
+        const credit = (e.copyright.match(/\(©[^)]*\)\s*$/) || [''])[0];
+        this._when.text = previewed ? `${this._dayName(key)} · ${_('preview, click to use it')}` : `${_('On your desktop')} · ${this._dayName(key)}`;
+        this._title.text = e.title || e.copyright.replace(credit, '').trim();
+        this._copyright.text = e.title ? e.copyright : credit.replace(/^\(|\)\s*$/g, '');
+        this._nowPic.style = e.thumb ? `background-image: url("${GLib.filename_to_uri(this._thumbPath(key), null)}");` : '';
+        this._about.visible = !!e.link;
+        const list = this._localDates(), at = list.indexOf(current);
+        for (const [b, can] of [[this._older, at < list.length - 1], [this._newer, at > 0]]) {
+            b.reactive = b.can_focus = can;
+            b.change_style_pseudo_class('insensitive', !can);
+        }
         this._syncMode();
     }
 
     _refreshGallery() {
         if (!this._grid || !this.menu.isOpen) { this._galleryStale = true; return; }
         this._galleryStale = false;
+        const saved = this._localDates().length;
+        this._gallerySection.trailing.text = this.hoverPreview ? _('%d saved, point at one to try it').replace('%d', saved) : _('%d saved').replace('%d', saved);
+        this._gallerySection.trailing.show();
         // the same days: update them where they are (rebuilding under the pointer would lose the hover)
         const keys = this._dates().join(',');
         if (keys === this._galleryKeys) {
@@ -707,7 +735,7 @@ class BingWallpaperApplet extends Applet.IconApplet {
         let row = null;
         this._dates().forEach((key, i) => {
             if (i % COLUMNS === 0) {
-                row = new St.BoxLayout({style: 'spacing: 8px;'});
+                row = new St.BoxLayout({style_class: 'bw-grid-row'});
                 this._grid.add_child(row);
             }
             row.add_child(this._thumb(key));
@@ -715,48 +743,66 @@ class BingWallpaperApplet extends Applet.IconApplet {
         this._markSelected();
     }
 
+    // picture and day are one button, so the whole of it can be clicked
     _thumb(key) {
         const e = this.index[key];
-        const box = new St.BoxLayout({vertical: true, style: 'spacing: 3px;'});
-        const pic = new St.Bin({width: THUMB_W, height: THUMB_H});
-        const btn = new St.Button({child: pic, reactive: true, can_focus: true, track_hover: true,
-            style: 'border-radius: 10px; padding: 2px; border: 2px solid transparent;'});
+        const box = new St.BoxLayout({vertical: true, style_class: 'bw-thumb-box'});
+        const tick = new St.Bin({style_class: 'bw-tick', child: NK.icon('object-select-symbolic', 14, ''), visible: false,
+            x_align: St.Align.MIDDLE, y_align: St.Align.MIDDLE});
+        const pic = new St.Bin({width: THUMB_W, height: THUMB_H, style_class: 'bw-pic', child: tick, x_align: St.Align.END, y_align: St.Align.START});
+        const btn = new St.Button({child: box, reactive: true, can_focus: true, track_hover: true, style_class: 'bw-thumb'});
         btn.accessible_name = `${dateLabel(key)}: ${e.title || e.copyright}`;
         btn.connect('clicked', () => this._choose(key));
         btn.connect('notify::hover', () => {
             if (btn.hover) this._hoverIn(key);
             else this._hoverOut(key);
         });
-        const label = new St.Label({style: 'font-size: 0.82em; opacity: 0.8;'});
-        box.add_child(btn);
-        box.add_child(label);
-        const t = {btn, pic, label};
+        btn.connect('key-focus-in', () => this._reveal(btn));
+        const line = new St.BoxLayout({style_class: 'bw-day'});
+        const label = NK.label('', '', {x_expand: true});
+        const state = NK.label('', 'nk-sub');
+        line.add_child(label);
+        line.add_child(state);
+        box.add_child(pic);
+        box.add_child(line);
+        const t = {btn, pic, label, state, tick};
         this._thumbs.set(key, t);
         this._fillThumb(key, t);
-        return box;
+        return btn;
+    }
+
+    // keyboard: the focused picture is scrolled into view
+    _reveal(btn) {
+        const adj = this._scroll.vscroll.adjustment, row = btn.get_parent();
+        const top = row.get_allocation_box().y1, bottom = row.get_allocation_box().y2;
+        if (top < adj.value) adj.value = top;
+        else if (bottom > adj.value + adj.page_size) adj.value = bottom - adj.page_size;
     }
 
     _fillThumb(key, t) {
         const e = this.index[key];
         if (!e) return;
-        const style = 'border-radius: 8px; background-size: cover; background-color: rgba(127,127,127,0.25);' +
-            (e.thumb ? ` background-image: url("${GLib.filename_to_uri(this._thumbPath(key), null)}");` : '');
+        const style = e.thumb ? `background-image: url("${GLib.filename_to_uri(this._thumbPath(key), null)}");` : '';
         if (t.pic.style !== style) t.pic.style = style;
-        // ↓: not saved yet, it is fetched when chosen or previewed
-        t.label.text = dateLabel(key).replace(/ \d{4}$/, '') + (e.file ? '' : '  ↓');
+        t.label.text = this._dayName(key);
+        t.state.text = t.busy ? _('loading…') : e.file ? '' : _('not saved');     // fetched when chosen or previewed
     }
 
     _markSelected() {
         if (!this._thumbs) return;
         const cur = this._currentKey();
-        for (const [key, t] of this._thumbs)
-            t.btn.style = 'border-radius: 10px; padding: 2px; border: 2px solid ' +
-                (key === cur ? 'rgba(255,255,255,0.9); box-shadow: 0 0 0 1px rgba(0,0,0,0.45);' : 'transparent;');
+        for (const [key, t] of this._thumbs) {
+            t.btn.change_style_pseudo_class('selected', key === cur);
+            t.tick.visible = key === cur;
+        }
     }
 
     _setBusy(key, on) {
         const t = this._thumbs && this._thumbs.get(key);
-        if (t) t.btn.opacity = on ? 120 : 255;
+        if (!t) return;
+        t.busy = on;
+        t.pic.opacity = on ? 120 : 255;
+        this._fillThumb(key, t);
     }
 
     // ---------- live preview on the desktop while a picture is hovered ----------
@@ -767,6 +813,7 @@ class BingWallpaperApplet extends Applet.IconApplet {
         this._restoreId = this._cancel(this._restoreId);
         this._hovered = key;
         this._preview.show(key);
+        this._refreshHeader();
         if (!this.index[key].file) {
             this._setBusy(key, true);
             this._download(key, ok => {
@@ -781,7 +828,7 @@ class BingWallpaperApplet extends Applet.IconApplet {
         this._restoreId = this._cancel(this._restoreId);
         this._restoreId = this._afterMs(RESTORE_DELAY_MS, () => {
             this._restoreId = 0;
-            if (!this._hovered) this._preview.hide();
+            if (!this._hovered) { this._preview.hide(); this._refreshHeader(); }
         });
     }
 

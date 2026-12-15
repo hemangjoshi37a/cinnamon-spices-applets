@@ -1,0 +1,81 @@
+/* Neon kit: sizes and neutral colours (any theme). Neon-Grid's accents are in the theme, same classes. */
+.nk-menu { min-width: 340px; }
+.popup-menu-item.nk-item.nk-host { padding: 4px 20px; }
+.nk-icon { icon-size: 16px; }
+.nk-title { font-size: 1.35em; font-weight: bold; }
+.nk-sub { font-size: 0.95em; color: rgba(214, 224, 238, 0.74); }
+.nk-value { font-size: 2em; font-weight: bold; }
+.nk-trailing { spacing: 6px; }
+.popup-menu-item.nk-item.nk-hero-item { padding: 6px 20px 10px 20px; }
+.nk-hero { spacing: 14px; }
+.nk-hero-text { spacing: 2px; }
+.nk-badge { width: 44px; height: 44px; border-radius: 22px; background-color: rgba(255, 255, 255, 0.09); }
+.nk-hero-icon { icon-size: 24px; }
+.popup-menu-item.nk-item.nk-section-item { padding: 12px 20px 4px 20px; }
+.nk-section-title { font-size: 0.92em; font-weight: bold; color: rgba(214, 224, 238, 0.74); }
+.nk-section-note { font-size: 0.92em; color: rgba(214, 224, 238, 0.74); }
+.nk-row-box { spacing: 12px; min-height: 28px; }
+.nk-row-icon { icon-size: 18px; }
+.nk-row-title { }
+.nk-row-value { color: rgba(214, 224, 238, 0.85); }
+.nk-tick { icon-size: 16px; }
+.nk-button { min-height: 22px; padding: 7px 14px; border-radius: 18px; border: 1px solid transparent; background-color: rgba(255, 255, 255, 0.09); }
+.nk-button-box { spacing: 8px; }
+.nk-icon-button { padding: 7px 10px; }
+.nk-button:hover, .nk-button:focus { background-color: rgba(255, 255, 255, 0.18); }
+.nk-button:focus { border: 1px solid rgba(255, 255, 255, 0.6); }
+.nk-button:active { background-color: rgba(255, 255, 255, 0.28); }
+.nk-quiet { background-color: transparent; }
+.nk-segmented { padding: 4px; border-radius: 14px; background-color: rgba(255, 255, 255, 0.06); }
+.nk-segment { min-height: 26px; padding: 6px 8px; border-radius: 10px; border: 1px solid transparent; }
+.nk-segment-box { spacing: 4px; }
+.nk-segment:hover, .nk-segment:focus { background-color: rgba(255, 255, 255, 0.10); }
+.nk-segment:focus { border: 1px solid rgba(255, 255, 255, 0.6); }
+.nk-segment:selected { font-weight: bold; background-color: rgba(255, 255, 255, 0.24); border: 1px solid rgba(255, 255, 255, 0.35); }
+.nk-meter { height: 6px; }
+.popup-menu-item.nk-item.nk-meter-item { padding: 0 20px 10px 20px; }
+.popup-menu-item.nk-item.nk-slider-item { min-height: 28px; padding: 4px 20px; spacing: 12px; }
+.popup-menu-item.nk-item.nk-row { padding: 5px 20px; }
+.popup-menu-item.nk-item.nk-hint-item { padding: 4px 20px 8px 20px; }
+.nk-slider-box { spacing: 12px; }
+.nk-slider-value { width: 3.2em; }
+.popup-menu-item.nk-item.nk-empty-item { padding: 14px 24px 18px 24px; }
+.nk-empty { spacing: 6px; }
+.nk-empty-icon { icon-size: 32px; color: rgba(214, 224, 238, 0.5); }
+.nk-empty-title { font-size: 1.1em; font-weight: bold; }
+.nk-empty-hint { color: rgba(214, 224, 238, 0.74); max-width: 280px; }
+.popup-menu-item.nk-item.nk-footer-item { padding: 6px 5px 0 5px; }
+.nk-footer { spacing: 4px; }
+.nk-card { padding: 10px 12px; border-radius: 12px; background-color: rgba(255, 255, 255, 0.05); }
+
+/* Bing wallpaper */
+.nk-menu.bw-menu { width: 594px; }
+.bw-menu .popup-menu-item.nk-item.bw-now-item { padding: 6px 20px 8px 20px; }
+.bw-now { spacing: 18px; }
+.bw-now-pic { width: 256px; height: 144px; border-radius: 12px; background-size: cover; background-color: rgba(127, 127, 127, 0.25); }
+.bw-now-text { width: 276px; height: 144px; spacing: 3px; }
+.bw-menu .bw-title { width: 276px; font-size: 1.25em; max-height: 2.7em; }
+.bw-menu .bw-about { width: 276px; max-height: 2.8em; }
+.bw-buttons { spacing: 6px; }
+.bw-menu .popup-menu-item.nk-item.bw-trouble-item { padding: 4px 20px; }
+.bw-trouble { spacing: 10px; padding: 4px 4px 4px 12px; border-radius: 12px; background-color: rgba(255, 190, 70, 0.14); }
+.bw-trouble-icon { color: #ffbe46; }
+.bw-menu .popup-menu-item.nk-item.bw-slideshow-item { padding: 8px 20px 4px 20px; }
+.bw-slideshow { spacing: 8px; }
+.bw-minutes { width: 44px; min-height: 22px; padding: 6px 4px; border-radius: 10px; border: 1px solid rgba(160, 170, 190, 0.5); text-align: center; background-color: rgba(255, 255, 255, 0.06); }
+.bw-minutes:focus { border: 1px solid rgba(255, 255, 255, 0.8); }
+.bw-order .nk-segment { min-width: 64px; min-height: 20px; padding: 4px 8px; }
+.bw-menu .popup-menu-item.nk-item.bw-gallery-item { padding: 4px 12px 4px 16px; }
+.bw-scroll { max-height: 306px; }
+.bw-grid { spacing: 4px; }
+.bw-grid-row { spacing: 4px; }
+.bw-thumb { padding: 4px; border-radius: 12px; border: 2px solid transparent; }
+.bw-thumb:hover { background-color: rgba(255, 255, 255, 0.10); }
+.bw-thumb:focus { border: 2px solid rgba(255, 255, 255, 0.6); }
+.bw-thumb:selected { font-weight: bold; border: 2px solid rgba(255, 255, 255, 0.9); }
+.bw-thumb-box { spacing: 4px; }
+.bw-pic { border-radius: 8px; background-size: cover; background-color: rgba(127, 127, 127, 0.25); }
+.bw-tick { width: 24px; height: 24px; margin: 6px; border-radius: 12px; color: #ffffff; background-color: rgba(0, 0, 0, 0.7); }
+.bw-day { padding: 0 4px 2px 4px; }
+.bw-menu .nk-button:insensitive { opacity: 90; color: rgba(214, 224, 238, 0.35); }
+.bw-menu .nk-empty-hint { width: 400px; max-width: 400px; }
