@@ -8,7 +8,6 @@ const Main          = imports.ui.main;
 const PopupMenu     = imports.ui.popupMenu;
 const Applet        = imports.ui.applet;
 const Settings      = imports.ui.settings;
-const ModalDialog   = imports.ui.modalDialog;
 const SignalManager = imports.misc.signalManager;
 
 let GPaste; // Will be assigned in entry point
@@ -28,6 +27,10 @@ const PASTE_KEYS    = {
     'ctrl-shift-v': [Clutter.KEY_Control_L, Clutter.KEY_Shift_L, Clutter.KEY_v]
 };
 
+// How long a deletion can be taken back while the menu stays open (ms)
+const UNDO_TIME     = 8000;
+
+const NK                       = require('./nk');
 const _                        = require('./__init__')._;
 const GPasteSearchItem         = require('./GPasteSearchItem');
 const GPasteHistoryItem        = require('./GPasteHistoryItem');
@@ -119,36 +122,58 @@ class GPasteApplet extends Applet.IconApplet {
             this.mitemTrack           = new PopupMenu.PopupSwitchMenuItem(_("Track clipboard changes"), true);
             this.mitemTrack.connect('toggled', () => this.toggleDaemon());
 
+            this.menu.box.add_style_class_name('nk-menu');
+            this.menu.box.add_style_class_name('gp-menu');
+
             this.mitemSearch          = new GPasteSearchItem.GPasteSearchItem();
             this.mitemSearch.connect('text-changed', (a, text) =>  this.search(text));
 
-            this.msepTop              = new PopupMenu.PopupSeparatorMenuItem();
-
             // Pinned texts and history rows share one scrollable list
-            this.mitemPinnedTitle     = new PopupMenu.PopupMenuItem(_("Pinned"), { reactive: false });
-            this.mitemPinnedTitle.actor.add_style_class_name('gpaste-section-title');
+            this.mitemPinnedTitle     = new NK.Section(_("Pinned")).item;
             this.msecPinned           = new PopupMenu.PopupMenuSection();
-            this.msepPinned           = new PopupMenu.PopupSeparatorMenuItem();
             this.msecHistory          = new PopupMenu.PopupMenuSection();
 
-            this.mitemHistoryIsEmpty  = new PopupMenu.PopupMenuItem(_("(Empty)"));
-            this.mitemHistoryIsEmpty.setSensitive(false);
+            // "History", how much there is, and the button that empties it
+            this.historyCount         = NK.label('', 'nk-section-note');
+            this.emptyButton          = NK.button({
+                label: _("Empty"), tip: _("Empty history"), cls: 'nk-quiet gp-empty', onClick: () => this.emptyHistory()
+            });
+            const historyTools        = new St.BoxLayout({ style_class: 'nk-trailing' });
+            historyTools.add_child(this.historyCount);
+            historyTools.add_child(this.emptyButton);
+            this.mitemHistoryTitle    = new NK.Section(_("History"), historyTools).item;
 
-            this.mitemNoSearchResults = new PopupMenu.PopupMenuItem(_("(No results)"));
-            this.mitemNoSearchResults.setSensitive(false);
+            this.emptyState           = new NK.Empty("xsi-edit-paste", _("Nothing copied yet"),
+                                                     _("What you copy appears here."));
+            this.noMatch              = new NK.Empty("xsi-edit-find", _("Nothing matches"),
+                                                     _("Try fewer or shorter words."));
 
-            this.msepBottom           = new PopupMenu.PopupSeparatorMenuItem();
+            // "Deleted", with the way back
+            this.mitemUndo            = NK.host('gp-undo-item');
+            this.undoLabel            = NK.label('', '', { x_expand: true });
+            this.undoButton           = NK.button({ label: _("Undo"), icon: "xsi-edit-undo", onClick: () => this.undo() });
+            const undoBox             = new St.BoxLayout({ style_class: 'nk-card gp-undo' });
+            undoBox.add_child(this.undoLabel);
+            undoBox.add_child(this.undoButton);
+            this.mitemUndo.addActor(undoBox, { expand: true, span: -1 });
+            this.mitemUndo.actor.hide();
+            this._pending             = null; // { uuids, all } hidden now, deleted in GPaste when undo is over
+            this._undoTimer           = 0;
 
-            this.mitemNewItem         = new PopupMenu.PopupIconMenuItem(_("New item"), "list-add", St.IconType.SYMBOLIC);
-            this.mitemNewItem.connect('activate', () => this.showNewItemDialog());
+            this.mitemTrack           = new PopupMenu.PopupSwitchMenuItem(_("Track clipboard changes"), true);
+            this.mitemTrack.actor.add_style_class_name('nk-item');
+            this.mitemTrack.actor.add_style_class_name('gp-track');
+            this.mitemTrack.connect('toggled', () => {
+                this.toggleDaemon();
+                this._showTracking();
+            });
 
-            this.mitemEmptyHistory    = new PopupMenu.PopupIconMenuItem(_("Empty history"), "edit-clear-all", St.IconType.SYMBOLIC);
-            this.mitemEmptyHistory.connect('activate', () => this.emptyHistory());
-
-            this.msepBottom2          = new PopupMenu.PopupSeparatorMenuItem();
-
-            this.mitemUI              = new PopupMenu.PopupIconMenuItem(_("GPaste Main Program"), "edit-paste", St.IconType.SYMBOLIC);
-            this.mitemUI.connect('activate', () => this.openUI());
+            this.mitemFooter          = NK.footer(this.menu, [
+                { label: _("New item"), icon: "xsi-list-add", onClick: () => this.showNewItemDialog() },
+                { label: _("GPaste Main Program"), icon: "xsi-edit-paste", onClick: () => this.openUI() },
+                { label: _("Settings"), icon: "xsi-preferences", onClick: () => this.configureApplet() }
+            ]);
+            [this.newItemButton, this.uiButton] = this.mitemFooter.buttons;
 
             //
             // Dialogs
@@ -199,46 +224,15 @@ class GPasteApplet extends Applet.IconApplet {
             this._timeouts         = new Set();
             this._signalManager    = new SignalManager.SignalManager(null);
 
-            GPaste.Client.new( (obj, result) => {
-                this._client = GPaste.Client.new_finish(result);
-
-                //
-                // Watch client signals
-
-                // Client
-                this._signalManager.connect(this._client, 'update',         this._onClientUpdate.bind(this));
-                this._signalManager.connect(this._client, 'show-history',   this._onClientShowHistory.bind(this));
-                this._signalManager.connect(this._client, 'switch-history', this._onClientSwitchHistory.bind(this));
-                this._signalManager.connect(this._client, 'tracking',       this._onClientTracking.bind(this));
-                this._signalManager.connect(this._client, 'delete-history', this._onClientDeleteHistory.bind(this));
-
-                // Client settings
-                this._signalManager.connect(this._clientSettings, 'changed::max-displayed-history-size', () => this._render());
-                this._signalManager.connect(this._clientSettings, 'changed::element-size', () => this._render());
-
-                //
-                // Init
-
-                // Get tracking status
-                this.mitemTrack.setToggleState(this._client.is_active());
-
-                // Get current history name
-                this._client.get_history_name( (client, result) => {
-                    this._historyName = this._client.get_history_name_finish(result);
-
-                    // Get history list
-                    this._client.list_histories(this._onClientHistoriesListed.bind(this));
-
-                    // Load history and populate applet
-                    this._populateMenus();
-                    this.refresh();
-                });
-            });
+            this._connectClient();
 
             //
             // Events
 
             this.menu.connect('open-state-changed', (menu, open) => {
+                if (open && !this._client) {
+                    return;
+                }
                 if (open) {
                     this._updateListHeight();
                     this._scrollTo(0, false);
@@ -253,6 +247,7 @@ class GPasteApplet extends Applet.IconApplet {
                     }
                     this.actor.visible = true;
                 } else {
+                    this._commitPending();
                     this.mitemSearch.reset();
                     this.actor.visible = this.alwaysShowIcon;
                 }
@@ -267,6 +262,81 @@ class GPasteApplet extends Applet.IconApplet {
         catch (e) {
             global.logError(e);
         }
+    }
+
+    /*
+     * Connect to the GPaste service; until it answers, and if it does not, the menu says so
+     */
+    _connectClient() {
+        this.menu.removeAll();
+        this.menu.addMenuItem(new NK.Empty("xsi-edit-paste", _("Clipboard history"), _("Starting…")).item);
+
+        GPaste.Client.new( (obj, result) => {
+            if (this._removed) {
+                return;
+            }
+            try {
+                this._client = GPaste.Client.new_finish(result);
+            } catch (e) {
+                global.logError(e);
+                this._showServiceError();
+                return;
+            }
+
+            //
+            // Watch client signals
+
+            // Client
+            this._signalManager.connect(this._client, 'update',         this._onClientUpdate.bind(this));
+            this._signalManager.connect(this._client, 'show-history',   this._onClientShowHistory.bind(this));
+            this._signalManager.connect(this._client, 'switch-history', this._onClientSwitchHistory.bind(this));
+            this._signalManager.connect(this._client, 'tracking',       this._onClientTracking.bind(this));
+            this._signalManager.connect(this._client, 'delete-history', this._onClientDeleteHistory.bind(this));
+
+            // Client settings
+            this._signalManager.connect(this._clientSettings, 'changed::max-displayed-history-size', () => this._render());
+            this._signalManager.connect(this._clientSettings, 'changed::element-size', () => this._render());
+
+            //
+            // Init
+
+            // Get tracking status
+            this.mitemTrack.setToggleState(this._client.is_active());
+            this._showTracking();
+
+            // Get current history name
+            this._client.get_history_name( (client, result) => {
+                if (this._removed) {
+                    return;
+                }
+                try {
+                    this._historyName = this._client.get_history_name_finish(result);
+                } catch (e) {
+                    global.logError(e);
+                    this._signalManager.disconnectAllSignals();
+                    this._client = null;
+                    this._showServiceError();
+                    return;
+                }
+
+                // Get history list
+                this._client.list_histories(this._onClientHistoriesListed.bind(this));
+
+                // Load history and populate applet
+                this._populateMenus();
+                this.refresh();
+            });
+        });
+    }
+
+    _showServiceError() {
+        this.menu.removeAll();
+        this.menu.addMenuItem(new NK.Empty("xsi-dialog-warning", _("No clipboard history"),
+                                           _("The GPaste service does not answer.")).item);
+        const item = NK.host('gp-retry-item');
+        item.addActor(NK.button({ label: _("Try again"), icon: "xsi-view-refresh", onClick: () => this._connectClient() }),
+                      { expand: true, span: -1, align: St.Align.MIDDLE });
+        this.menu.addMenuItem(item);
     }
 
     /*
@@ -296,16 +366,10 @@ class GPasteApplet extends Applet.IconApplet {
         this.mitemSearch.reset();
 
         this.actor.visible = this.alwaysShowIcon;
-        this.mitemTrack.actor.visible        = this.displayTrackSwitch;
-        this.msepTop.actor.visible           = this.displayTrackSwitch;
-        this.mitemSearch.actor.visible       = this.displaySearchBar;
-
-        this.msepBottom.actor.visible        = this.displayNewItem || this.displayGPasteUI || this.displayEmptyHistory;
-        this.mitemNewItem.actor.visible      = this.displayNewItem;
-        this.mitemEmptyHistory.actor.visible = this.displayEmptyHistory;
-
-        this.msepBottom2.actor.visible       = this.displayGPasteUI;
-        this.mitemUI.actor.visible           = this.displayGPasteUI;
+        this.mitemTrack.actor.visible  = this.displayTrackSwitch;
+        this.mitemSearch.actor.visible = this.displaySearchBar;
+        this.newItemButton.visible     = this.displayNewItem;
+        this.uiButton.visible          = this.displayGPasteUI && this._hasUI;
 
         this._onSettingsUpdated();
     }
@@ -329,19 +393,17 @@ class GPasteApplet extends Applet.IconApplet {
         //
         // Primary menu
 
-        this.menu.addMenuItem(this.mitemTrack);
+        this.menu.removeAll();
         this.menu.addMenuItem(this.mitemSearch);
-
-        this.menu.addMenuItem(this.msepTop);
 
         // Pinned texts and history, in a list that scrolls once it is taller than the set height
         this.msecList = new PopupMenu.PopupMenuSection();
         this.msecList.addMenuItem(this.mitemPinnedTitle);
         this.msecList.addMenuItem(this.msecPinned);
-        this.msecList.addMenuItem(this.msepPinned);
+        this.msecList.addMenuItem(this.mitemHistoryTitle);
         this.msecList.addMenuItem(this.msecHistory);
-        this.msecList.addMenuItem(this.mitemHistoryIsEmpty);
-        this.msecList.addMenuItem(this.mitemNoSearchResults);
+        this.msecList.addMenuItem(this.emptyState.item);
+        this.msecList.addMenuItem(this.noMatch.item);
         this.menu.addMenuItem(this.msecList);
 
         this._scroll = new St.ScrollView({
@@ -351,17 +413,13 @@ class GPasteApplet extends Applet.IconApplet {
         });
         this.menu.box.remove_child(this.msecList.actor);
         this._scroll.add_actor(this.msecList.actor);
-        this.menu.box.insert_child_above(this._scroll, this.msepTop.actor);
+        this.menu.box.insert_child_above(this._scroll, this.mitemSearch.actor);
 
-        this.menu.addMenuItem(this.msepBottom);
+        this.menu.addMenuItem(this.mitemUndo);
+        this.menu.addMenuItem(this.mitemTrack);
+        this.menu.addMenuItem(this.mitemFooter);
 
-        this.menu.addMenuItem(this.mitemNewItem);
-        this.menu.addMenuItem(this.mitemEmptyHistory);
-
-        if (this._compareVersion("3.18.2") != -1) {
-            this.menu.addMenuItem(this.msepBottom2);
-            this.menu.addMenuItem(this.mitemUI);
-        }
+        this._hasUI = this._compareVersion("3.18.2") != -1;
 
         //
         // Hide disabled menu items
@@ -549,7 +607,9 @@ class GPasteApplet extends Applet.IconApplet {
             const lower = text.toLowerCase();
             return words.every(word => lower.includes(word));
         };
-        const current = this._history.length > 0 ? this._history[0] : null;
+        // What was deleted a moment ago is hidden already, but can still come back
+        const history = this._pending ? this._history.filter(entry => !this._pending.uuids.has(entry.uuid)) : this._history;
+        const current = history.length > 0 ? history[0] : null;
 
         const pinnedTexts = Array.isArray(this.pinnedItems) ? this.pinnedItems : [];
         this._pinnedSet   = new Set(pinnedTexts);
@@ -557,18 +617,16 @@ class GPasteApplet extends Applet.IconApplet {
         //
         // History
 
+        // (the focus is parked while rows come and go: a menu whose focused part vanishes is closed)
+        const focused = this._visibleRows().findIndex(row => row.actor.contains(global.stage.get_key_focus()));
         const limit = this._clientSettings.get_max_displayed_history_size();
-        const shown = [];
-        for (const entry of this._history) {
-            if (shown.length >= limit) {
-                break;
-            }
-            if (words.length == 0 || matches(entry.value)) {
-                shown.push(entry);
-            }
-        }
+        const found = words.length == 0 ? history : history.filter(entry => matches(entry.value));
+        const shown = found.slice(0, Math.max(limit, 0));
         if (this.reverseHistory) {
             shown.reverse();
+        }
+        if (focused >= 0 || this.emptyButton.has_key_focus()) {
+            this._parkFocus();
         }
 
         this._fillRows(this._historyItems, this.msecHistory, false, shown, Math.max(limit, 0),
@@ -582,17 +640,49 @@ class GPasteApplet extends Applet.IconApplet {
                        pinned.length, entry => current != null && entry.value == current.value, words);
 
         this.mitemPinnedTitle.actor.visible = pinned.length > 0;
-        this.msepPinned.actor.visible       = pinned.length > 0;
+
+        //
+        // How many there are
+
+        this.mitemHistoryTitle.actor.visible = shown.length > 0;
+        this.emptyButton.visible = this.displayEmptyHistory && words.length == 0;
+        this.historyCount.text = words.length > 0
+            ? (shown.length < found.length ? _("%d of %d found").format(shown.length, found.length) : _("%d found").format(found.length))
+            : shown.length < found.length ? _("newest %d of %d").format(shown.length, found.length)
+            : found.length == 1 ? _("1 item") : _("%d items").format(found.length);
 
         //
         // Placeholders
 
-        if (words.length == 0) {
-            this.mitemNoSearchResults.actor.hide();
-            this.mitemHistoryIsEmpty.actor.visible = (shown.length == 0);
+        const nothing = shown.length == 0 && pinned.length == 0;
+        this.emptyState.actor.visible = words.length == 0 && shown.length == 0;
+        this.noMatch.actor.visible    = words.length > 0 && nothing;
+        if (words.length > 0 && nothing) {
+            this.noMatch.title.text = _("Nothing matches “%s”").format(this._query.trim());
+        }
+
+        // While searching, Enter takes the first row: show which one that is
+        const rows = this._visibleRows();
+        for (const row of this._pinnedItems.concat(this._historyItems)) {
+            row.actor.change_style_pseudo_class('checked', words.length > 0 && row == rows[0]);
+        }
+
+        if (focused >= 0 && rows.length > 0) {
+            rows[Math.min(focused, rows.length - 1)].actor.grab_key_focus();
+        }
+    }
+
+    /*
+     * Give the keyboard focus to something that stays
+     */
+    _parkFocus() {
+        if (!this.menu.isOpen) {
+            return;
+        }
+        if (this.displaySearchBar) {
+            global.stage.set_key_focus(this.mitemSearch.entry);
         } else {
-            this.mitemHistoryIsEmpty.actor.hide();
-            this.mitemNoSearchResults.actor.visible = (shown.length == 0 && pinned.length == 0);
+            this.menu.actor.grab_key_focus();
         }
     }
 
@@ -628,6 +718,64 @@ class GPasteApplet extends Applet.IconApplet {
         this._query = searchStr;
         this._render();
         this._scrollTo(0, false);
+    }
+
+    //
+    // Deleting, with undo
+    // ---------------------------------------------------------------------------------
+
+    /*
+     * Hide the items with these uuids at once. GPaste deletes them when the undo time is over, when
+     * something else is deleted or when the menu closes.
+     */
+    deleteLater(uuids, text) {
+        this._commitPending();
+        this._pending       = { uuids: new Set(uuids) };
+        this.undoLabel.text = text;
+        this.mitemUndo.actor.show();
+        this._undoTimer = this._addTimeout(UNDO_TIME, () => {
+            this._undoTimer = 0;
+            this._commitPending();
+        });
+        this._render();
+    }
+
+    undo() {
+        if (!this._pending) {
+            return;
+        }
+        this._pending = null;
+        this._endUndo();
+        this._render();
+    }
+
+    _endUndo() {
+        if (this._undoTimer) {
+            GLib.source_remove(this._undoTimer);
+            this._timeouts.delete(this._undoTimer);
+            this._undoTimer = 0;
+        }
+        if (this.undoButton.has_key_focus()) {
+            this._parkFocus();
+        }
+        this.mitemUndo.actor.hide();
+    }
+
+    _commitPending() {
+        if (!this._pending) {
+            return;
+        }
+        const { uuids } = this._pending;
+        this._pending   = null;
+        this._endUndo();
+
+        if (this._history.length > 1 && this._history.every(entry => uuids.has(entry.uuid))) {
+            this._client.empty_history(this._historyName, null);
+        } else { // also when something was copied after "Empty": that stays
+            uuids.forEach(uuid => this._client.delete(uuid, null));
+        }
+        this._history      = this._history.filter(entry => !uuids.has(entry.uuid));
+        this._historyDirty = true;
     }
 
     //
@@ -817,6 +965,11 @@ class GPasteApplet extends Applet.IconApplet {
     }
 
     _onMenuKeyPress(event) {
+        const ctrl = (event.get_state() & Clutter.ModifierType.CONTROL_MASK) != 0;
+        if (this._pending && ctrl && event.get_key_symbol() == Clutter.KEY_z) {
+            this.undo();
+            return Clutter.EVENT_STOP;
+        }
         return this._handleQuickKey(event) ? Clutter.EVENT_STOP : Clutter.EVENT_PROPAGATE;
     }
 
@@ -964,6 +1117,7 @@ class GPasteApplet extends Applet.IconApplet {
             return GLib.SOURCE_REMOVE;
         });
         this._timeouts.add(id);
+        return id;
     }
 
     //
@@ -987,12 +1141,22 @@ class GPasteApplet extends Applet.IconApplet {
     }
 
     /*
-     * Empty the history
+     * Say it in words when nothing new is kept
+     */
+    _showTracking() {
+        const on = this.mitemTrack.state;
+        this.mitemTrack.label.text = on ? _("Track clipboard changes") : _("Off: new copies are not kept");
+        this.emptyState.hint.text  = on ? _("What you copy appears here.")
+                                        : _("Switch tracking on to keep what you copy.");
+    }
+
+    /*
+     * Empty the history (can be undone)
      */
     emptyHistory() {
-        new ModalDialog.ConfirmDialog(_("Do you really want to empty the current history?"), () => {
-            this._client.empty_history(this._historyName, null);
-        }).open(global.get_current_time());
+        if (this._history.length > 0) {
+            this.deleteLater(this._history.map(entry => entry.uuid), _("History emptied"));
+        }
     }
 
     /*
@@ -1088,6 +1252,8 @@ class GPasteApplet extends Applet.IconApplet {
     _onClientSwitchHistory() {
         debugLog("[" + uuid + "] Client event: _onClientSwitchHistory");
 
+        this.undo(); // What was just deleted belongs to the other history: leave it there
+
         this._client.list_histories(this._onClientHistoriesListed.bind(this));
 
         this._client.get_history_name((client, result) => {
@@ -1109,6 +1275,7 @@ class GPasteApplet extends Applet.IconApplet {
         debugLog("[" + uuid + "] Client event: _onClientTracking");
 
         this.mitemTrack.setToggleState(state);
+        this._showTracking();
     }
 
     /*
@@ -1128,6 +1295,8 @@ class GPasteApplet extends Applet.IconApplet {
     on_applet_removed_from_panel() {
         debugLog("GPaste applet was removed from panel");
 
+        this._removed = true;
+        this._commitPending();
         this._signalManager.disconnectAllSignals();
         Main.keybindingManager.removeHotKey("show-history-" + this.instance_id);
         if (this._panelEditModeID) {

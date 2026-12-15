@@ -138,3 +138,12 @@ To see images in the history, switch on image support in GPaste's settings (GPas
 - Automatic paste sends keys to whatever window has the focus once the menu closes. Terminals usually want
   Shift+Insert or Ctrl+Shift+V.
 - GPaste Github page: https://github.com/Keruspe/GPaste
+
+## The new menu
+
+Search first, then your history in readable rows: what it is, how long it is, and which one is in the clipboard. Deleting and emptying can be undone for 8 seconds (Ctrl+Z).
+
+<table><tr><td valign="top"><img src="docs/new-gpaste.webp" alt="GPaste: gpaste"></td><td valign="top"><img src="docs/new-gpaste_search.webp" alt="GPaste: gpaste, search"></td></tr></table>
+
+Pictures further down that show the menu are from the version before this redesign. All data in the pictures is invented.
+

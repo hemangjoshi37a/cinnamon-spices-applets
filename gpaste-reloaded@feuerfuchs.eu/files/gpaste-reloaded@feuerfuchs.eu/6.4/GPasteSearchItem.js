@@ -1,122 +1,51 @@
-const Lang      = imports.lang;
 const St        = imports.gi.St;
 const PopupMenu = imports.ui.popupMenu;
 
-let _;
-if (typeof require !== 'undefined') {
-    _                        = require('./__init__')._;
-} else {
-    const AppletDir          = imports.ui.appletManager.applets['gpaste-reloaded@feuerfuchs.eu'];
-    _                        = AppletDir.__init__._;
-}
+const NK        = require('./nk');
+const _         = require('./__init__')._;
 
 // ------------------------------------------------------------------------------------------------------
 
-function GPasteSearchItem() {
-    this._init();
-}
-
-GPasteSearchItem.prototype = {
-    __proto__: PopupMenu.PopupBaseMenuItem.prototype,
-
-    _init: function() {
-        PopupMenu.PopupBaseMenuItem.prototype._init.call(this, {
-            activate: false,
-            reactive: true,
-            hover:    true
-        });
-
-        //
-        // Text field
+/*
+ * The search field at the top of the menu. Emits 'text-changed' (text).
+ */
+class GPasteSearchItem extends PopupMenu.PopupBaseMenuItem {
+    _init() {
+        super._init({ reactive: false });
+        this.actor.remove_style_pseudo_class('insensitive');
+        for (const cls of ['nk-item', 'nk-host', 'gp-search-item']) this.actor.add_style_class_name(cls);
 
         this.entry = new St.Entry({
             name:        'GPasteSearchEntry',
+            style_class: 'gp-search',
             hint_text:   _("Type to search..."),
             track_hover: true,
-            can_focus:   true
+            can_focus:   true,
+            x_expand:    true
         });
-        this.addActor(this.entry, {
-            expand: true,
-            span:   -1
+        this.entry.set_primary_icon(NK.icon('xsi-edit-find', 16, 'gp-search-icon'));
+        this.addActor(this.entry, { expand: true, span: -1 });
+
+        this._clear = NK.icon('xsi-edit-clear', 16, 'gp-search-icon');
+        this.entry.connect('secondary-icon-clicked', () => this.reset());
+        this.entry.clutter_text.connect('text-changed', () => {
+            const text = this.entry.get_text();
+            this.entry.set_secondary_icon(text !== '' ? this._clear : null);
+            this.emit('text-changed', text);
         });
-
-        //
-        // Search icon
-
-        this.iconSearch = new St.Icon({
-            icon_name: 'edit-find-symbolic'
-        });
-        this.entry.set_secondary_icon(this.iconSearch);
-
-        //
-        // Clear icon
-
-        this.iconClear = new St.Icon({
-            style_class: 'menu-search-entry-icon',
-            icon_name:   'edit-clear-symbolic'
-        });
-
-        //
-        //
-
-        this.entry.clutter_text.connect('text-changed', Lang.bind(this, this._onTextChanged));
-
-        //
-        // Binding ID of the remove icon
-
-        this.iconClearClickedID = 0;
-    },
+    }
 
     /*
      * Reset search field
      */
-    reset: function() {
+    reset() {
         this.entry.set_text("");
-    },
+    }
 
     /*
      * Get current input
      */
-    getText: function() {
+    getText() {
         return this.entry.get_text();
-    },
-
-    //
-    // Events
-    // ---------------------------------------------------------------------------------
-
-    /*
-     * Search string has changed
-     */
-    _onTextChanged: function(se, prop) {
-        const text = this.entry.get_text();
-        if (text !== '') {
-            if (this.iconClearClickedID == 0) {
-                this.entry.set_secondary_icon(this.iconClear);
-                this.iconClearClickedID = this.entry.connect('secondary-icon-clicked', Lang.bind(this, this.reset));
-            }
-        }
-        else {
-            if (this.iconClearClickedID != 0) {
-                this.entry.set_secondary_icon(this.iconSearch);
-                this.entry.disconnect(this.iconClearClickedID);
-                this.iconClearClickedID = 0;
-            }
-        }
-        this.emit('text-changed', text);
-    },
-
-    /*
-     * The search field was selected via keyboard
-     */
-    _onKeyFocusIn: function (actor) {
-        global.stage.set_key_focus(this.entry);
-    },
-
-    /*
-     * The search field was selected via mouse hover
-     */
-    _onHoverChanged: function (actor) {
-        global.stage.set_key_focus(this.entry);
     }
-};
+}
