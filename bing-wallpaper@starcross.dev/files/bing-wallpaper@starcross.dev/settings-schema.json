@@ -38,9 +38,9 @@
         "default": "today",
         "description": "Show",
         "options": {
-            "Today's picture": "today",
-            "The picture I chose": "fixed",
-            "Saved pictures in turn": "slideshow"
+            "Follow Bing's daily picture": "today",
+            "Keep the picture I chose": "fixed",
+            "Change the picture every few minutes": "slideshow"
         }
     },
     "slideshowMinutes": {

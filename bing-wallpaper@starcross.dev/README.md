@@ -47,7 +47,7 @@ The tooltip shows the title, the credit and the date.
 <table><tr>
 <td valign="top">
 
-Switch on **Change the picture by itself** and the applet goes through your saved pictures.
+Choose one of three in the menu: **Follow Bing's daily picture**, **Change the picture every N minutes** (goes through your saved pictures) or **Keep this picture**.
 
 Set how often right in the menu: type the minutes or use **−** / **+**. Choose **In order** (newest to oldest, then
 again) or **Random**.
@@ -84,7 +84,7 @@ Right-click the applet → **Configure**.
 
 | Setting | Default |
 | --- | --- |
-| Show: today's picture, the picture I chose, or saved pictures in turn | today's |
+| Show: follow Bing's daily picture, keep the picture I chose, or change the picture every few minutes | daily |
 | Change the picture every … minutes | 30 |
 | Order: newest to oldest, or random | newest to oldest |
 | Picture aspect: zoom, scaled, spanned, centered, stretched | zoom |

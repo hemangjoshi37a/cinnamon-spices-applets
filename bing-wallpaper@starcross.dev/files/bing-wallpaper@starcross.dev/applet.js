@@ -296,9 +296,14 @@ class BingWallpaperApplet extends Applet.IconApplet {
             this._saveIndex();
             this._refreshGallery();
             const today = this._dates()[0];
-            if (today && !this.index[today].file) this._download(today, () => this._onNewDay(today));
-            else this._showCurrent();
             this._checkId = this._after(CHECK_SECONDS, () => this._update(false));
+            if (today && !this.index[today].file) this._download(today, ok => {
+                if (ok) { this._onNewDay(today); return; }
+                // the list came but not the picture: try again soon, not in an hour
+                this._cancel(this._checkId);
+                this._checkId = this._after(RETRY_SECONDS[1], () => this._update(false));
+            });
+            else this._showCurrent();
         };
         for (const idx of [0, 7]) {
             this._get(this._archiveUrl(idx), bytes => {
@@ -496,7 +501,6 @@ class BingWallpaperApplet extends Applet.IconApplet {
             this._slideId = this._after(Math.max(1, this.slideshowMinutes) * 60, () => this._nextSlide());
         if (this.mode === 'today') this.chosenDate = '';
         else if (!this.chosenDate) this.chosenDate = this._currentKey() || '';
-        if (this._modeSwitch) this._modeSwitch.setToggleState(this.mode === 'slideshow');
         this._showCurrent();
     }
 
@@ -566,13 +570,46 @@ class BingWallpaperApplet extends Applet.IconApplet {
         this._thumbs = new Map();
 
         this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
-        this._modeSwitch = new PopupMenu.PopupSwitchMenuItem(_('Change the picture by itself'), this.mode === 'slideshow');
-        this._modeSwitch.connect('toggled', (item, on) => {
-            this.mode = on ? 'slideshow' : (this.chosenDate ? 'fixed' : 'today');
-            this._onModeChanged();
-        });
-        this.menu.addMenuItem(this._modeSwitch);
-        this.menu.addMenuItem(this._slideshowRow());
+        // one of three: the minutes and the order belong to the second and show only with it
+        this._modeItems = {};
+        for (const value of ['today', 'slideshow', 'fixed']) {
+            const item = new PopupMenu.PopupIndicatorMenuItem('');
+            item.setOrnament(PopupMenu.OrnamentType.DOT, this.mode === value);
+            item.actor.accessible_role = imports.gi.Atk.Role.RADIO_MENU_ITEM;
+            item.activate = () => this._setMode(value);      // the menu stays open
+            this._modeItems[value] = item;
+            this.menu.addMenuItem(item);
+            if (value === 'slideshow') {
+                this._slideshowItem = this._slideshowRow();
+                this._slideshowItem.actor.remove_style_pseudo_class('insensitive');   // it is in use, not greyed out
+                this.menu.addMenuItem(this._slideshowItem);
+            }
+        }
+        this._syncMode();
+    }
+
+    _setMode(value) {
+        if (this.mode === value) return;
+        // "keep" holds on to what is on the desktop at this moment
+        if (value === 'fixed') this.chosenDate = this._currentKey() || '';
+        this.mode = value;
+        this._onModeChanged();
+        if (value === 'today') this._update(false);          // a picture published since the last look
+    }
+
+    _syncMode() {
+        if (!this._modeItems) return;
+        const n = this.slideshowMinutes;
+        const text = {
+            today: _("Follow Bing's daily picture"),
+            slideshow: n === 1 ? _('Change the picture every minute') : _('Change the picture every %d minutes').replace('%d', n),
+            fixed: _('Keep this picture'),
+        };
+        for (const [value, item] of Object.entries(this._modeItems)) {
+            item.label.text = text[value];
+            item.setOrnament(PopupMenu.OrnamentType.DOT, this.mode === value);
+        }
+        this._slideshowItem.actor.visible = this.mode === 'slideshow';
     }
 
     // every [ − 30 + ] minutes      [ In order | Random ]
@@ -648,9 +685,10 @@ class BingWallpaperApplet extends Applet.IconApplet {
         this._title.text = e ? (e.title || e.copyright.replace(credit, '').trim()) : _('Waiting for the first picture…');
         this._copyright.text = e ? (e.title ? e.copyright : credit) : '';
         let label = key ? dateLabel(key) : '';
-        if (this.mode === 'today') label = `${label}  ·  ${_('today')}`;
+        if (this.mode === 'today') label = `${label}  ·  ${_('daily')}`;
         else if (this.mode === 'slideshow') label = `${label}  ·  ${_('changing')}`;
         this._dateLabel.text = label;
+        this._syncMode();
     }
 
     _refreshGallery() {
