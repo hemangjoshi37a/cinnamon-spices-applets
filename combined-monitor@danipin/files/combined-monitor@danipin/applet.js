@@ -8,6 +8,8 @@ const Clutter = imports.gi.Clutter;
 const PopupMenu = imports.ui.popupMenu;
 const Util = imports.misc.util;
 const Gettext = imports.gettext;
+const NK = require("./nk");
+const Pango = imports.gi.Pango;
 
 const UUID = "combined-monitor@danipin";
 Gettext.bindtextdomain(UUID, GLib.get_home_dir() + "/.local/share/locale");
@@ -33,12 +35,20 @@ const DECODER = new TextDecoder("utf-8");
 
 // All metrics, in their default order
 const METRICS = ["cpu", "temp", "ram", "swap", "net", "disk", "gpu"];
-// Graph colours of the details in the menu: mid tones, readable on light and dark menus
-const DETAIL_COLORS = {
-    cpu: [0.24, 0.61, 0.91], ram: [0.61, 0.35, 0.82], swap: [0.82, 0.35, 0.56], temp: [0.90, 0.49, 0.13],
-    down: [0.15, 0.68, 0.38], up: [0.24, 0.61, 0.91], read: [0.09, 0.63, 0.52], write: [0.90, 0.49, 0.13],
-    gpu: [0.85, 0.30, 0.30]
+// The tiles of the menu. keys: the series drawn (the second one in the second colour).
+const TILES = {
+    cpu: { icon: "xsi-cpu", keys: ["cpu"] },
+    ram: { keys: ["ram", "swap"] },
+    temp: { icon: "xsi-temperature", keys: ["temp"] },
+    gpu: { icon: "xsi-display", keys: ["gpu"] },
+    net: { icon: "xsi-network-transmit-receive", keys: ["down", "up"], scale: "scale:net" },
+    disk: { icon: "xsi-drive-harddisk", keys: ["read", "write"], scale: "scale:disk" }
 };
+const TILE_ORDER = ["cpu", "ram", "temp", "gpu", "net", "disk"];
+// How far above its HIGH threshold (settings) a reading turns from "look at it" to "act now"
+const URGENT = { ram: 10, temp: 7 };
+// A load counts as high only when it lasts: the mean of this many readings
+const LASTING = 5;
 
 // NEW: Predefined list of all configurable keys FOR PROFILE STORAGE
 // Added: *-order keys
@@ -274,6 +284,7 @@ class CombinedMonitorApplet extends Applet.TextIconApplet {
         this._animId = 0;
         this._panelAreas = [];
         this._detailAreas = [];
+        this._openTile = null; // the tile whose details are shown
         this._hoverOpenId = 0;
         this._hoverCloseId = 0;
         this._hoverOpened = false;
@@ -282,6 +293,9 @@ class CombinedMonitorApplet extends Applet.TextIconApplet {
         this._buildUI(); 
         this._bindSettings();
         this._connect(this.menu, 'open-state-changed', this._onMenuOpenChanged.bind(this));
+        this._connect(this._applet_context_menu, 'open-state-changed', (menu, open) => {
+            if (!open && this._restartReset) this._restartReset();
+        });
         this._connect(this.actor, 'enter-event', this._onEnter.bind(this));
         this._connect(this.actor, 'leave-event', this._onLeave.bind(this));
         this._connect(this.menu.actor, 'enter-event', this._onEnter.bind(this));
@@ -318,7 +332,7 @@ class CombinedMonitorApplet extends Applet.TextIconApplet {
         if (this._isSettingsLoading) return;
         this._clearProfileMessage(); 
         this._updateNow();
-        this._buildPopupMenu(); // Rebuild menu to update dot
+        this._buildSettingsMenu(); // Rebuild menu to update dot
     }
     
     _guardedProfileMessageDurationChanged() {
@@ -415,7 +429,7 @@ class CombinedMonitorApplet extends Applet.TextIconApplet {
             global.logError(`CombinedMonitor: Error saving symbol for ${metric}: ${e}`);
         }
         
-        this._buildPopupMenu(); 
+        this._buildSettingsMenu();
         this._updateNow(); 
     }
 
@@ -425,12 +439,36 @@ class CombinedMonitorApplet extends Applet.TextIconApplet {
     _buildPopupMenu() {
         try {
             this.menu.removeAll();
+            this.menu.box.add_style_class_name('nk-menu');
+            this.menu.box.add_style_class_name('cm-menu');
             this._detailAreas = [];
             this._details = null;
-            if (this.menuDetails) {
-                this._buildDetails();
-                this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+            this._hero = new NK.Hero({ icon: "xsi-gauge", title: _("Measuring…") });
+            this.menu.addMenuItem(this._hero.item);
+            if (this.menuDetails) this._buildDetails();
+            this.menu.addMenuItem(NK.footer(this.menu, [{
+                label: _("System Monitor"), icon: "utilities-system-monitor-symbolic",
+                onClick: () => Util.spawnCommandLine("gnome-system-monitor")
+            }, {
+                label: _("Settings"), icon: "xsi-preferences", onClick: () => this.configureApplet()
+            }]));
+            this._updateDetails();
+        } catch (e) {
+            global.logError("CombinedMonitor: _buildPopupMenu failed: " + e);
+        }
+    }
+
+    /**
+     * How the applet looks in the panel (separator, symbols, profiles) and restarting Cinnamon:
+     * rarely needed, so it is in the right-click menu.
+     */
+    _buildSettingsMenu() {
+        try {
+            if (!this._settingsSection) {
+                this._settingsSection = new PopupMenu.PopupMenuSection();
+                this._applet_context_menu.addMenuItem(this._settingsSection, 0);
             }
+            this._settingsSection.removeAll();
 
             // 1. Separator Presets
             const sepSection = new PopupMenu.PopupSubMenuMenuItem(_("Separator"));
@@ -463,7 +501,7 @@ class CombinedMonitorApplet extends Applet.TextIconApplet {
             });
             sepSection.menu.addMenuItem(noSepItem);
 
-            this.menu.addMenuItem(sepSection);
+            this._settingsSection.addMenuItem(sepSection);
 
             // 2. Symbol Presets with Icon Preview
             const symbolSection = new PopupMenu.PopupSubMenuMenuItem(_("Symbols"));
@@ -576,8 +614,7 @@ class CombinedMonitorApplet extends Applet.TextIconApplet {
             _addSymbolItemWithIcon('swap', _("Icon-Dark"), this.applet_path + "/icons/swap_dark.svg", true);
             _addSymbolItemWithIcon('swap', _("No Symbol (Text Label)"), "", false);
 
-            this.menu.addMenuItem(symbolSection);
-            this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+            this._settingsSection.addMenuItem(symbolSection);
 
             // PROFILE MANAGEMENT SECTION
             const profileSection = new PopupMenu.PopupSubMenuMenuItem(_("Profile Management"));
@@ -612,20 +649,9 @@ class CombinedMonitorApplet extends Applet.TextIconApplet {
             _addProfileItem(2);
             _addProfileItem(3);
 
-            this.menu.addMenuItem(profileSection);
-            this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+            this._settingsSection.addMenuItem(profileSection);
+            this._settingsSection.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
             // END: PROFILE MANAGEMENT SECTION
-
-            // 3. System Monitor
-            const monitorItem = new PopupMenu.PopupIconMenuItem(
-                _("System Monitor"),
-                "utilities-system-monitor",
-                St.IconType.SYMBOLIC
-            );
-            monitorItem.connect('activate', () => {
-                Util.spawnCommandLine("gnome-system-monitor");
-            });
-            this.menu.addMenuItem(monitorItem);
 
             // 4. Restart Cinnamon
             const restartItem = new PopupMenu.PopupIconMenuItem(
@@ -633,13 +659,25 @@ class CombinedMonitorApplet extends Applet.TextIconApplet {
                 "view-refresh-symbolic",
                 St.IconType.SYMBOLIC
             );
-            restartItem.connect('activate', () => {
-                global.reexec_self();
-            });
-            this.menu.addMenuItem(restartItem);
+            // It takes the whole desktop away for a moment: only on the second click
+            let armed = false;
+            restartItem.activate = event => {
+                if (armed) {
+                    this._applet_context_menu.close();
+                    global.reexec_self();
+                    return;
+                }
+                armed = true;
+                restartItem.label.text = _("Click again to restart Cinnamon");
+            };
+            this._restartReset = () => {
+                armed = false;
+                restartItem.label.text = _("Restart Cinnamon");
+            };
+            this._settingsSection.addMenuItem(restartItem);
 
         } catch (e) {
-            global.logError("CombinedMonitor: _buildPopupMenu failed: " + e);
+            global.logError("CombinedMonitor: _buildSettingsMenu failed: " + e);
         }
     }
 
@@ -1077,7 +1115,7 @@ class CombinedMonitorApplet extends Applet.TextIconApplet {
         }
         if (this._menuOpen) {
             for (const a of this._detailAreas) {
-                if (a.visible) a.queue_repaint();
+                if (a.mapped) a.queue_repaint();
             }
         }
     }
@@ -1219,86 +1257,142 @@ class CombinedMonitorApplet extends Applet.TextIconApplet {
     // DETAILS (top of the menu) AND TOOLTIP
     // ============================================================
 
-    /** Builds the details shown at the top of the menu. */
-    _buildDetails() {
-        const item = new PopupMenu.PopupBaseMenuItem({ reactive: false });
-        const box = new St.BoxLayout({ vertical: true, x_expand: true, style: 'spacing: 10px; min-width: 340px; padding: 2px 0;' });
-        item.addActor(box, { expand: true, span: -1 });
-        this._detailAreas = [];
+    /** The colours of a chart, from the stylesheet, so that they follow the theme. */
+    _chartColors(area) {
+        const first = this._fgColor(area);
+        try {
+            const [found, c] = area.get_theme_node().lookup_color('-cm-second', true);
+            if (found) return [first, [c.red / 255, c.green / 255, c.blue / 255]];
+        } catch (e) {}
+        return [first, first];
+    }
 
-        const row = (title, height, painter) => {
-            const r = new St.BoxLayout({ vertical: true, style: 'spacing: 3px;' });
-            const head = new St.BoxLayout({ x_expand: true });
-            head.add_child(new St.Label({ text: title, style: 'font-weight: bold;' }));
-            const value = new St.Label({ text: '', x_expand: true, x_align: Clutter.ActorAlign.END });
-            head.add_child(value);
-            r.add_child(head);
-            const area = new St.DrawingArea({ height, x_expand: true });
-            area.connect('repaint', a => this._paint(a, painter));
-            r.add_child(area);
-            const sub = new St.Label({ text: '', style: 'font-size: 0.85em;' });
-            sub.opacity = 190;
-            r.add_child(sub);
-            box.add_child(r);
-            this._detailAreas.push(area);
-            return { row: r, value, sub, area };
-        };
-        const step = w => w / (Math.max(10, this.historyLength) - 1);
-        const grid = (cr, w, h, fg) => {
-            cr.setSourceRGBA(fg[0], fg[1], fg[2], 0.07);
-            cr.rectangle(0, 0, w, h);
-            cr.fill();
-            cr.setSourceRGBA(fg[0], fg[1], fg[2], 0.12);
-            cr.setLineWidth(1);
-            for (const f of [0.25, 0.5, 0.75]) {
-                cr.moveTo(0, Math.round(h * f) + 0.5);
-                cr.lineTo(w, Math.round(h * f) + 0.5);
+    /** A chart of one metric. keys(): its series. */
+    _chart(cls, keys, scale, lineWidth, full) {
+        const area = new St.DrawingArea({ style_class: cls, y_align: Clutter.ActorAlign.CENTER });
+        area.connect('repaint', a => this._paint(a, (cr, w, h, fg) => {
+            const colors = this._chartColors(a);
+            if (full) {
+                cr.setSourceRGBA(fg[0], fg[1], fg[2], 0.16);
+                cr.setLineWidth(1);
+                for (const y of [0.5, Math.round(h / 2) + 0.5, h - 0.5]) {
+                    cr.moveTo(0, y);
+                    cr.lineTo(w, y);
+                }
+                cr.stroke();
             }
-            cr.stroke();
-        };
-        const graph = (keys, scaleKey) => (cr, w, h, fg) => {
-            grid(cr, w, h, fg);
-            const series = keys.map((k, i) => ({ key: k, color: DETAIL_COLORS[k], fill: i === 0 ? 0.25 : 0.12 }));
-            this._drawHistory(cr, w, h, series, step(w), scaleKey, 1.6);
-        };
+            // small: the last minute or so; large: the whole history
+            const step = full ? w / (Math.max(10, this.historyLength) - 1) : 2.5;
+            const series = keys().map((k, i) => ({ key: k, color: colors[i], fill: i === 0 ? 0.22 : 0 }));
+            this._drawHistory(cr, w, h, series, step, scale(), lineWidth);
+        }));
+        this._detailAreas.push(area);
+        return area;
+    }
 
-        const d = {};
-        d.cpu = row(_("CPU"), 56, graph(['cpu']));
-        // Per-core bars below the CPU graph
-        d.cores = new St.DrawingArea({ height: 28, x_expand: true });
+    /** One tile: name, value, recent course, one quiet line. Clicking it opens its details. */
+    _buildTile(metric, name) {
+        const { icon, keys, scale } = TILES[metric];
+        const t = {};
+        // numbers are never cut: the name gives way first
+        const number = cls => {
+            const l = NK.label('', cls);
+            l.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
+            return l;
+        };
+        const box = new St.BoxLayout({ vertical: true, x_expand: true, style_class: 'cm-tile-box' });
+        const head = new St.BoxLayout({ style_class: 'cm-tile-head' });
+        t.arrow = NK.icon("xsi-pan-down", 12, 'cm-arrow');
+        head.add_child(NK.icon(icon || Gio.icon_new_for_string(`${this.applet_path}/icons/memory-symbolic.svg`), 14, 'cm-tile-icon'));
+        head.add_child(NK.label(name, 'cm-tile-name', { x_expand: true }));
+        head.add_child(t.arrow);
+        box.add_child(head);
+        const body = new St.BoxLayout({ style_class: 'cm-tile-body' });
+        if (scale) {                       // two rates of equal weight, beside their course
+            t.value = number('cm-rate');
+            t.second = number('cm-rate');
+            const rates = new St.BoxLayout({ vertical: true, x_expand: true, y_align: Clutter.ActorAlign.CENTER });
+            rates.add_child(t.value);
+            rates.add_child(t.second);
+            body.add_child(rates);
+            body.add_child(this._chart('cm-chart cm-spark cm-spark-tall', () => keys, () => scale, 1.5));
+        } else {
+            t.value = number('cm-tile-value');
+            head.insert_child_below(t.value, t.arrow);
+            t.meter = new NK.Meter(0);
+            box.add_child(t.meter.actor);
+            t.sub = NK.label('', 'nk-sub', { x_expand: true });
+            body.add_child(t.sub);
+            body.add_child(this._chart('cm-chart cm-spark', () => [keys[0]], () => null, 1.5));
+        }
+        box.add_child(body);
+        t.button = new St.Button({ style_class: 'nk-card cm-tile', can_focus: true, reactive: true, track_hover: true,
+            x_expand: true, x_fill: true, y_fill: true, child: box });
+        t.button.accessible_name = name;
+        t.button.connect('clicked', () => this._toggleTile(metric));
+        return t;
+    }
+
+    _toggleTile(metric) {
+        this._openTile = this._openTile === metric ? null : metric;
+        this._updateDetails();
+        this._repaintAll();
+    }
+
+    /** Builds the tiles and the place for the details of the one that is clicked. */
+    _buildDetails() {
+        const item = NK.host('cm-grid-item');
+        const box = new St.BoxLayout({ vertical: true, x_expand: true, style_class: 'cm-grid' });
+        item.addActor(box, { expand: true, span: -1 });
+        const names = { cpu: _("Processor"), ram: _("Memory"), temp: _("Temperature"), gpu: _("Graphics"),
+            net: _("Network"), disk: _("Disk") };
+        const d = { tiles: {}, names, rows: [], shown: "" };
+        for (const m of TILE_ORDER) d.tiles[m] = this._buildTile(m, names[m]);
+        for (let i = 0; i < TILE_ORDER.length / 2; i++) {
+            const row = new St.Widget({ x_expand: true,
+                layout_manager: new Clutter.BoxLayout({ homogeneous: true, spacing: 8 }) });
+            d.rows.push(row);
+            box.add_child(row);
+        }
+
+        const current = () => TILES[this._openTile || 'cpu'];
+        d.panel = new St.BoxLayout({ vertical: true, x_expand: true, style_class: 'nk-card cm-panel', visible: false });
+        const head = new St.BoxLayout({ style_class: 'cm-legend' });
+        d.title = NK.label('', 'cm-panel-title', { x_expand: true });
+        d.first = NK.label('', 'cm-first');
+        d.second = NK.label('', 'cm-second');
+        for (const a of [d.title, d.first, d.second]) head.add_child(a);
+        d.panel.add_child(head);
+        d.panel.add_child(this._chart('cm-chart cm-large', () => current().keys, () => current().scale, 2, true));
+        d.cores = new St.DrawingArea({ style_class: 'cm-chart cm-cores', x_expand: true });
         d.cores.connect('repaint', a => this._paint(a, (cr, w, h, fg) => {
             const n = this._data ? this._data.cores.length : 0;
             if (n === 0) return;
-            const gap = n > 32 ? 1 : 2;
+            const gap = n > 32 ? 1 : 3;
             const bw = (w - gap * (n - 1)) / n;
-            const [r, g, b] = DETAIL_COLORS.cpu;
             for (let i = 0; i < n; i++) {
                 const x = i * (bw + gap);
-                cr.setSourceRGBA(fg[0], fg[1], fg[2], 0.10);
+                const f = Math.max(0, Math.min(1, this._level('core' + i) / 100));
+                cr.setSourceRGBA(fg[0], fg[1], fg[2], 0.14);
                 cr.rectangle(x, 0, bw, h);
                 cr.fill();
-                const f = Math.max(0, Math.min(1, this._level('core' + i) / 100));
-                cr.setSourceRGBA(r, g, b, 0.55 + 0.4 * f);
+                cr.setSourceRGBA(fg[0], fg[1], fg[2], 0.9);
                 cr.rectangle(x, h - f * h, bw, f * h);
                 cr.fill();
             }
         }));
-        d.cpu.row.insert_child_at_index(d.cores, 2);
         this._detailAreas.push(d.cores);
-        d.ram = row(_("RAM"), 30, graph(['ram']));
-        d.swap = row(_("SWAP"), 22, graph(['swap']));
-        d.temp = row(_("TEMP"), 30, graph(['temp']));
-        d.net = row(_("NET"), 40, graph(['down', 'up'], 'scale:net'));
-        d.disk = row(_("DISK"), 40, graph(['read', 'write'], 'scale:disk'));
-        d.gpu = row(_("GPU"), 30, graph(['gpu']));
+        d.panel.add_child(d.cores);
+        d.facts = [NK.label('', 'cm-fact'), NK.label('', 'cm-fact')];
+        for (const f of d.facts) d.panel.add_child(f);
+        box.add_child(d.panel);
         this._details = d;
         this.menu.addMenuItem(item);
-        this._updateDetails();
     }
 
     /** Rate in bytes per second, short: "840 K", "1.2 M". */
     _formatRate(bps, compact) {
-        const units = compact ? ['B', 'K', 'M', 'G'] : ['B/s', 'KiB/s', 'MiB/s', 'GiB/s'];
+        const units = compact ? ['B', 'K', 'M', 'G'] : ['B/s', 'KB/s', 'MB/s', 'GB/s'];
         let v = Math.max(0, bps);
         let i = 0;
         while (v >= 1000 && i < units.length - 1) {
@@ -1312,56 +1406,146 @@ class CombinedMonitorApplet extends Applet.TextIconApplet {
     _formatTemp(c) {
         if (c <= 0) return _("N/A");
         if (this.tempUnit === 1) return Math.round(c * 9 / 5 + 32) + "°F";
-        return c + "°C";
+        return Math.round(c) + "°C";
+    }
+
+    /** A reading against its HIGH threshold from the settings: '', 'warn' or 'bad'. */
+    _warning(metric) {
+        const v = this._data;
+        const recent = key => {
+            const h = this._history[key].slice(-LASTING);
+            return h.length < LASTING ? 0 : h.reduce((a, b) => a + b, 0) / h.length;
+        };
+        // Swap that is full is normal on a computer that has been on for long; it matters when memory runs out too
+        const value = { cpu: recent('cpu'), gpu: v.gpu >= 0 ? recent('gpu') : 0, ram: v.memPercent, temp: v.temp,
+            swap: v.memPercent > this.ramMed ? v.swapPercent : 0 }[metric] || 0;
+        const high = this[`${metric}High`];
+        if (value <= high) return '';
+        return URGENT[metric] && value >= high + URGENT[metric] ? 'bad' : 'warn';
+    }
+
+    /** The answer to "is the computer all right?", worst thing first. */
+    _verdict() {
+        const v = this._data;
+        const used = (a, b) => _("%s of %s used").format(this._formatBytes(a * 1024), this._formatBytes(b * 1024));
+        const about = {
+            temp: () => [_("Processor hot: %s").format(this._formatTemp(v.temp)), _("Close heavy programs, keep the air vents free")],
+            ram: () => [_("Memory almost full"), used(v.memUsedKB, v.memTotalKB) + ". " + _("Close a program")],
+            swap: () => [_("Memory running out"), _("Swap is full too. Close a program")],
+            cpu: () => [_("Processor very busy"), _("Programs may answer slowly")],
+            gpu: () => [_("Graphics very busy"), _("Games and video may stutter")]
+        };
+        const short = { temp: _("processor hot"), ram: _("memory almost full"), cpu: _("processor busy"), gpu: _("graphics busy") };
+        const found = Object.keys(about).map(m => [m, this._warning(m)]).filter(x => x[1]);
+        if (found.length === 0) {
+            return { icon: "xsi-emblem-ok", level: 'good', title: _("All fine"),
+                subtitle: v.temp > 0 ? _("Nothing is overloaded or too hot") : _("Nothing is overloaded") };
+        }
+        found.sort((a, b) => (b[1] === 'bad') - (a[1] === 'bad'));
+        const [title, subtitle] = about[found[0][0]]();
+        const also = found.slice(1).map(x => short[x[0]]).filter(Boolean);
+        return { icon: found[0][0] === 'temp' ? "xsi-temperature" : "xsi-dialog-warning", level: found[0][1], title,
+            subtitle: also.length ? _("Also: %s").format(also.join(", ")) : subtitle };
     }
 
     _updateDetails() {
-        const d = this._details;
         const v = this._data;
-        if (!d || !v) return;
+        if (!v || !this._hero) return;
+        this._hero.set(this._verdict());
+        const d = this._details;
+        if (!d) return;
         const set = (label, text) => {
             if (label.text !== text) label.set_text(text);
+            label.visible = text !== "";
         };
-        set(d.cpu.value, v.cpu >= 0 ? v.cpu + "%" : _("N/A"));
-        const cores = v.cores.length;
-        let sub = cores ? (cores === 1 ? _("1 core") : _("%d cores").format(cores)) : "";
-        if (v.load) sub += (sub ? " · " : "") + _("load %s").format(v.load);
-        set(d.cpu.sub, sub);
-        d.cores.visible = cores > 1;
+        const size = kb => this._formatBytes(kb * 1024);
+        // "14.9 of 21.6 GB": the unit once when both have the same
+        const amount = (a, b) => {
+            const [x, y] = [size(a), size(b)];
+            return _("%s of %s").format(x.slice(-3) === y.slice(-3) ? x.slice(0, -3) : x, y);
+        };
+        const t = d.tiles;
 
-        set(d.ram.value, v.memPercent + "%");
-        set(d.ram.sub, _("%s of %s used").format(this._formatBytes(v.memUsedKB * 1024), this._formatBytes(v.memTotalKB * 1024)));
-
-        d.swap.row.visible = v.swapTotalKB > 0;
-        set(d.swap.value, v.swapPercent + "%");
-        set(d.swap.sub, _("%s of %s used").format(this._formatBytes(v.swapUsedKB * 1024), this._formatBytes(v.swapTotalKB * 1024)));
-
-        d.temp.row.visible = v.temp > 0;
-        set(d.temp.value, this._formatTemp(v.temp));
-        set(d.temp.sub, "");
-        d.temp.sub.visible = false;
-
-        d.net.row.visible = v.down >= 0;
-        set(d.net.value, "↓ " + this._formatRate(v.down) + "   ↑ " + this._formatRate(v.up));
-        set(d.net.sub, _("Download (filled) and upload, all real network interfaces"));
-
-        d.disk.row.visible = v.read >= 0;
-        set(d.disk.value, _("read %s").format(this._formatRate(v.read)) + "   " + _("write %s").format(this._formatRate(v.write)));
-        set(d.disk.sub, _("Read (filled) and write, all disks"));
-
-        d.gpu.row.visible = v.gpu >= 0;
-        set(d.gpu.value, v.gpu + "%");
-        let gsub = "";
-        const g = v.gpuInfo;
-        if (g) {
-            if (g.name) gsub = g.name;
-            if (g.vramUsed !== null && g.vramUsed !== undefined && g.vramTotal) {
-                gsub += (gsub ? " · " : "") + _("video memory %s of %s").format(this._formatBytes(g.vramUsed), this._formatBytes(g.vramTotal));
-            }
-            if (g.temp > 0) gsub += (gsub ? " · " : "") + this._formatTemp(g.temp);
+        // Which tiles there are: what cannot be measured here is left out, the others close the gap
+        // (graphics is only measured while the menu is open, so its first reading comes a moment later)
+        if (v.gpu >= 0) this._gpuMissing = 0;
+        else this._gpuMissing = (this._gpuMissing || 0) + 1;
+        const shown = TILE_ORDER.filter(m => ({ temp: v.temp > 0, gpu: this._gpuMissing < 6, net: v.down >= 0, disk: v.read >= 0 })[m] !== false);
+        if (shown.join() !== d.shown) {
+            d.shown = shown.join();
+            for (const row of d.rows) row.remove_all_children();
+            shown.forEach((m, i) => d.rows[Math.floor(i / 2)].add_child(t[m].button));
+            for (const row of d.rows) row.visible = row.get_n_children() > 0;
         }
-        set(d.gpu.sub, gsub);
-        d.gpu.sub.visible = gsub !== "";
+        if (this._openTile && !shown.includes(this._openTile)) this._openTile = null;
+
+        const level = { cpu: this._warning('cpu'), ram: this._warning('ram') || this._warning('swap'),
+            temp: this._warning('temp'), gpu: this._warning('gpu'), net: '', disk: '' };
+        for (const m of TILE_ORDER) {
+            const open = m === this._openTile;
+            NK.setLevel(t[m].button, level[m]);
+            t[m].button.change_style_pseudo_class('selected', open);
+            NK.setIcon(t[m].arrow, open ? "xsi-pan-up" : "xsi-pan-down");
+        }
+        t.cpu.meter.set(v.cpu / 100, level.cpu);
+        t.ram.meter.set(v.memPercent / 100, level.ram);
+        t.temp.meter.set(this._fraction('temp', v.temp), level.temp);
+        t.gpu.meter.set(v.gpu / 100, level.gpu);
+        const word = { warn: _("High"), bad: _("Very high") };
+        const cores = v.cores.length;
+        set(t.cpu.value, v.cpu >= 0 ? v.cpu + "%" : _("N/A"));
+        set(t.cpu.sub, level.cpu ? _("Busy for a while") : cores === 1 ? _("1 core") : cores ? _("%d cores").format(cores) : " ");
+        set(t.ram.value, v.memPercent + "%");
+        set(t.ram.sub, amount(v.memUsedKB, v.memTotalKB));
+        set(t.temp.value, this._formatTemp(v.temp));
+        set(t.temp.sub, word[level.temp] || _("Normal"));
+        set(t.gpu.value, v.gpu >= 0 ? v.gpu + "%" : "…");
+        set(t.gpu.sub, v.gpu < 0 ? _("Measuring…") : level.gpu ? _("Busy for a while") : v.gpu > 0 ? _("In use") : _("Idle"));
+        set(t.net.value, "↓ " + this._formatRate(v.down));
+        set(t.net.second, "↑ " + this._formatRate(v.up));
+        set(t.disk.value, _("Read") + " " + this._formatRate(v.read));
+        set(t.disk.second, _("Write") + " " + this._formatRate(v.write));
+
+        const m = this._openTile;
+        d.panel.visible = !!m;
+        if (!m) return;
+        d.cores.visible = m === 'cpu' && cores > 1;
+        const samples = Math.max(10, this.historyLength);
+        const seconds = Math.round(samples * this.updateInterval / 1000);
+        const span = seconds < 90 ? _("%d s").format(seconds) : NK.duration(Math.round(seconds / 60));
+        const peak = k => this._history[k].reduce((a, b) => Math.max(a, b), 0);
+        let first = "", second = "", facts = [];
+        if (m === 'cpu') {
+            if (cores > 1) first = _("Bars: each of the %d cores").format(cores);
+            if (v.load) facts.push(_("Load over 1, 5 and 15 min: %s").format(v.load.split(' ').join(" · ")));
+        } else if (m === 'ram') {
+            if (v.swapTotalKB > 0) {
+                first = _("Memory") + " " + v.memPercent + "%";
+                second = _("Swap") + " " + v.swapPercent + "%";
+                facts.push(_("Swap (on disk, slower): %s").format(amount(v.swapUsedKB, v.swapTotalKB)));
+            }
+            facts.push(_("%s free for programs").format(size(v.memTotalKB - v.memUsedKB)));
+        } else if (m === 'temp') {
+            facts.push(_("Highest in this time: %s").format(this._formatTemp(peak('temp'))));
+            facts.push(_("Called hot above %s").format(this._formatTemp(this.tempHigh)));
+        } else if (m === 'gpu') {
+            const g = v.gpuInfo || {};
+            facts.push([g.name, g.temp > 0 ? this._formatTemp(g.temp) : ""].filter(Boolean).join(" · "));
+            if (g.vramTotal && g.vramUsed !== null && g.vramUsed !== undefined) {
+                facts.push(_("Video memory: %s of %s").format(this._formatBytes(g.vramUsed), this._formatBytes(g.vramTotal)));
+            }
+        } else {
+            const [a, b] = TILES[m].keys;
+            first = m === 'net' ? _("Download") : _("Read");
+            second = m === 'net' ? _("Upload") : _("Write");
+            facts.push(_("Fastest in this time: %s and %s").format(this._formatRate(peak(a)), this._formatRate(peak(b))));
+            facts.push(m === 'net' ? _("All connections together, VPNs not counted twice") : _("All disks together"));
+        }
+        set(d.title, _("%s, last %s").format(d.names[m], span));
+        set(d.first, first);
+        set(d.second, second);
+        facts = facts.filter(Boolean);
+        d.facts.forEach((label, i) => set(label, facts[i] || ""));
     }
 
     _updateTooltip() {
@@ -1448,11 +1632,19 @@ class CombinedMonitorApplet extends Applet.TextIconApplet {
             this._menuTemp = this._data.temp = this._getTempData();
             this._updateDetails();
         }
+        // St keeps the sizes it measured before the menu was styled or while it was hidden
+        if (this._details) {
+            for (const m of TILE_ORDER) {
+                const t = this._details.tiles[m];
+                for (const l of [t.value, t.second]) if (l) l.clutter_text.queue_relayout();
+            }
+        }
     }
 
     on_applet_added_to_panel() {
         try {
             this._buildPopupMenu();
+            this._buildSettingsMenu();
         } catch (e) {
             global.logError("CombinedMonitor: failed to build popup on add: " + e);
         }
@@ -1750,11 +1942,11 @@ class CombinedMonitorApplet extends Applet.TextIconApplet {
 
         // PROFILE BINDINGS
         this.settings.bind("profile-message-duration", "profileMessageDuration", this._guardedProfileMessageDurationChanged.bind(this)); 
-        this.settings.bind("profile-1-name", "profile1Name", this._buildPopupMenu.bind(this)); 
+        this.settings.bind("profile-1-name", "profile1Name", this._buildSettingsMenu.bind(this)); 
         this.settings.bind("profile-1-data", "profile1Data"); 
-        this.settings.bind("profile-2-name", "profile2Name", this._buildPopupMenu.bind(this)); 
+        this.settings.bind("profile-2-name", "profile2Name", this._buildSettingsMenu.bind(this)); 
         this.settings.bind("profile-2-data", "profile2Data"); 
-        this.settings.bind("profile-3-name", "profile3Name", this._buildPopupMenu.bind(this)); 
+        this.settings.bind("profile-3-name", "profile3Name", this._buildSettingsMenu.bind(this)); 
         this.settings.bind("profile-3-data", "profile3Data"); 
         
         // SEPARATOR BINDINGS (still use the guardedApplyOrder handler)
@@ -1816,7 +2008,7 @@ class CombinedMonitorApplet extends Applet.TextIconApplet {
             });
 
             // 7. Rebuild the popup menu to remove/update the dot
-            this._buildPopupMenu();
+            this._buildSettingsMenu();
             
             global.log(`CombinedMonitor: Profile ${index} (${profileName}) saved.`);
             
@@ -1878,7 +2070,7 @@ class CombinedMonitorApplet extends Applet.TextIconApplet {
             });
             
             // 6. Rebuild the popup menu to reset the dot
-            this._buildPopupMenu();
+            this._buildSettingsMenu();
 
             global.log(`CombinedMonitor: Profile ${index} (${profileName}) loaded.`);
             

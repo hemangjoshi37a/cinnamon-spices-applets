@@ -122,3 +122,12 @@ sensors
 ```
 
 If `sensors` lists a CPU temperature, the applet can read it too.
+
+## The new menu
+
+Opens with a verdict in words: is the computer all right, and if not, what is it? Six tiles show the rest; click one for its chart and details. Separator, Symbols, Profile Management and Restart Cinnamon are in the right-click menu.
+
+<table><tr><td valign="top"><img src="docs/new-monitor.webp" alt="Combined monitor: monitor"></td><td valign="top"><img src="docs/new-monitor_details.webp" alt="Combined monitor: monitor, details"></td><td valign="top"><img src="docs/new-monitor_trouble.webp" alt="Combined monitor: monitor, trouble"></td></tr></table>
+
+Pictures further down that show the menu are from the version before this redesign. All data in the pictures is invented.
+

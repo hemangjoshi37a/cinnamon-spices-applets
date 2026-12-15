@@ -1,0 +1,75 @@
+/* Neon kit: sizes and neutral colours (any theme). Neon-Grid's accents are in the theme, same classes. */
+.nk-menu { min-width: 340px; }
+.popup-menu-item.nk-item.nk-host { padding: 4px 20px; }
+.nk-icon { icon-size: 16px; }
+.nk-title { font-size: 1.35em; font-weight: bold; }
+.nk-sub { font-size: 0.95em; color: rgba(214, 224, 238, 0.74); }
+.nk-value { font-size: 2em; font-weight: bold; }
+.nk-trailing { spacing: 6px; }
+.popup-menu-item.nk-item.nk-hero-item { padding: 6px 20px 10px 20px; }
+.nk-hero { spacing: 14px; }
+.nk-hero-text { spacing: 2px; }
+.nk-badge { width: 44px; height: 44px; border-radius: 22px; background-color: rgba(255, 255, 255, 0.09); }
+.nk-hero-icon { icon-size: 24px; }
+.popup-menu-item.nk-item.nk-section-item { padding: 12px 20px 4px 20px; }
+.nk-section-title { font-size: 0.92em; font-weight: bold; color: rgba(214, 224, 238, 0.74); }
+.nk-section-note { font-size: 0.92em; color: rgba(214, 224, 238, 0.74); }
+.nk-row-box { spacing: 12px; min-height: 28px; }
+.nk-row-icon { icon-size: 18px; }
+.nk-row-title { }
+.nk-row-value { color: rgba(214, 224, 238, 0.85); }
+.nk-tick { icon-size: 16px; }
+.nk-button { min-height: 22px; padding: 7px 14px; border-radius: 18px; border: 1px solid transparent; background-color: rgba(255, 255, 255, 0.09); }
+.nk-button-box { spacing: 8px; }
+.nk-icon-button { padding: 7px 10px; }
+.nk-button:hover, .nk-button:focus { background-color: rgba(255, 255, 255, 0.18); }
+.nk-button:focus { border: 1px solid rgba(255, 255, 255, 0.6); }
+.nk-button:active { background-color: rgba(255, 255, 255, 0.28); }
+.nk-quiet { background-color: transparent; }
+.nk-segmented { padding: 4px; border-radius: 14px; background-color: rgba(255, 255, 255, 0.06); }
+.nk-segment { min-height: 26px; padding: 6px 8px; border-radius: 10px; border: 1px solid transparent; }
+.nk-segment-box { spacing: 4px; }
+.nk-segment:hover, .nk-segment:focus { background-color: rgba(255, 255, 255, 0.10); }
+.nk-segment:focus { border: 1px solid rgba(255, 255, 255, 0.6); }
+.nk-segment:selected { font-weight: bold; background-color: rgba(255, 255, 255, 0.24); border: 1px solid rgba(255, 255, 255, 0.35); }
+.nk-meter { height: 6px; }
+.popup-menu-item.nk-item.nk-meter-item { padding: 0 20px 10px 20px; }
+.popup-menu-item.nk-item.nk-slider-item { min-height: 28px; padding: 4px 20px; spacing: 12px; }
+.popup-menu-item.nk-item.nk-row { padding: 5px 20px; }
+.popup-menu-item.nk-item.nk-hint-item { padding: 4px 20px 8px 20px; }
+.nk-slider-box { spacing: 12px; }
+.nk-slider-value { width: 3.2em; }
+.popup-menu-item.nk-item.nk-empty-item { padding: 14px 24px 18px 24px; }
+.nk-empty { spacing: 6px; }
+.nk-empty-icon { icon-size: 32px; color: rgba(214, 224, 238, 0.5); }
+.nk-empty-title { font-size: 1.1em; font-weight: bold; }
+.nk-empty-hint { color: rgba(214, 224, 238, 0.74); max-width: 280px; }
+.popup-menu-item.nk-item.nk-footer-item { padding: 6px 5px 0 5px; }
+.nk-footer { spacing: 4px; }
+.nk-card { padding: 10px 12px; border-radius: 12px; background-color: rgba(255, 255, 255, 0.05); }
+/* Combined monitor: tiles, charts and the details of one tile */
+.nk-menu.cm-menu { width: 440px; }
+.cm-menu .popup-menu-item.nk-item.cm-grid-item { padding: 2px 14px 4px 14px; }
+.cm-grid { spacing: 8px; }
+.cm-tile { width: 174px; padding: 8px 12px; border: 1px solid transparent; }
+.cm-tile:hover, .cm-tile:focus { background-color: rgba(255, 255, 255, 0.12); }
+.cm-tile:focus { border: 1px solid rgba(255, 255, 255, 0.6); }
+.cm-menu .nk-meter { height: 4px; }
+.cm-tile:selected { border: 1px solid rgba(255, 255, 255, 0.35); background-color: rgba(255, 255, 255, 0.12); }
+.cm-tile-box { spacing: 3px; }
+.cm-tile-head { spacing: 7px; }
+.cm-tile-icon { icon-size: 14px; }
+.cm-arrow { icon-size: 12px; }
+.cm-tile-name { width: 60px; color: rgba(214, 224, 238, 0.85); }
+.cm-tile-body { spacing: 8px; }
+.cm-rate { font-weight: bold; }
+.cm-tile-value { font-size: 1.4em; font-weight: bold; }
+.cm-chart { color: #8fb8d8; -cm-second: #d89ac0; }
+.cm-spark { width: 60px; height: 18px; }
+.cm-spark-tall { height: 32px; }
+.cm-panel { spacing: 6px; border: 1px solid rgba(255, 255, 255, 0.12); }
+.cm-legend { spacing: 14px; }
+.cm-panel-title { font-weight: bold; }
+.cm-large { height: 58px; }
+.cm-cores { height: 22px; }
+.cm-fact { color: rgba(214, 224, 238, 0.85); }
