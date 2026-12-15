@@ -343,6 +343,14 @@ The setting allows you to make the applet display basically anything in the form
 - Location, Weather, & Wind Details: `{city}, {country}: {t}{u}{t_h_diff}{br}{c}, {wind_speed}{wind_unit} {wind_dir}, {humidity}%`
 - Today and Tomorrow: `{min} / {max} {u} {c} {t}{u}{br}{tmr_t} {tmr_c}`
 
+## The new menu
+
+What is it like now, will it rain, and how do the next days go? Read from top to bottom in that order. The redesign is in the built file `files/weather@mockturtl/3.8/weather-applet.js`; the TypeScript in `src` does not have it yet, so building again would undo it.
+
+<table><tr><td valign="top"><img src="docs/new-weather.webp" alt="Weather: weather"></td><td valign="top"><img src="docs/new-weather_warning.webp" alt="Weather: weather, warning"></td><td valign="top"><img src="docs/new-weather_cards.webp" alt="Weather: weather, cards"></td></tr></table>
+
+Pictures further down that show the menu are from the version before this redesign. All data in the pictures is invented.
+
 ## Automation
 
 ### Run script when the weather data changes

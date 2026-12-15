@@ -19394,1441 +19394,246 @@ function PrecipitationOutlook(hours, config, tz, now = DateTime.utc()) {
     return text;
 }
 
-;// CONCATENATED MODULE: ./src/3_8/ui_elements/weatherbutton.ts
+;// CONCATENATED MODULE: ./src/3_8/ui_elements/common.ts
 
-const { Button } = imports.gi.St;
-class WeatherButton {
-    constructor(options, doNotAddPadding = false) {
-        this.disabled = false;
-        this.Hovered = new Event();
-        this.Clicked = new Event();
-        this.onHoverLeave = () => {
-            this.handleLeave();
-            return false;
-        };
-        this.actor = new Button(options);
-        this.actor.add_style_class_name("popup-menu-item");
-        if (doNotAddPadding)
-            this.actor.set_style('padding: 0px; border-radius: 2px;');
-        else
-            this.actor.set_style('padding-top: 0px;padding-bottom: 0px; padding-right: 2px; padding-left: 2px; border-radius: 2px;');
-        this.actor.connect("clicked", () => this.clicked());
-        this.actor.connect("enter-event", (actor, event) => this.onHoverEnter(event));
-        this.actor.connect("leave-event", () => this.onHoverLeave());
-    }
-    handleEnter() {
-        if (!this.disabled)
-            this.actor.add_style_pseudo_class('active');
-    }
-    handleLeave() {
-        this.actor.remove_style_pseudo_class('active');
-    }
-    disable() {
-        this.disabled = true;
-        this.actor.reactive = false;
-    }
-    enable() {
-        this.disabled = false;
-        this.actor.reactive = true;
-    }
-    clicked() {
-        if (!this.disabled) {
-            this.actor.add_style_pseudo_class('active');
-            this.Clicked.Invoke(this, null);
-        }
-    }
-    onHoverEnter(event) {
-        this.handleEnter();
-        this.Hovered.Invoke(this, event);
-        return false;
-    }
+const NK = require('./nk');
+const { BoxLayout, Bin, Button, DrawingArea, Icon, IconType: ui_IconType, ScrollView, Widget, Align: ui_Align } = imports.gi.St;
+const { ActorAlign, ScrollDirection, GridLayout } = imports.gi.Clutter;
+const { PolicyType } = imports.gi.Gtk;
+const { Tooltip } = imports.ui.tooltips;
+const { addTween } = imports.ui.tweener;
+const { PopupMenuManager } = imports.ui.popupMenu;
+const { AppletPopupMenu } = imports.ui.applet;
+const { themeManager } = imports.ui.main;
+const { SignalManager } = imports.misc.signalManager;
+
+/** A temperature for lists: "28°", or "28° (82°)" when both units are wanted. */
+function ShortTemp(kelvin, config) {
+    const text = TempToUserConfig(kelvin, config, false);
+    return text == null ? "" : text.replace(/^([^ ]+)( \((.*)\))?$/, (all, first, rest, second) => `${first}°` + (second ? ` (${second}°)` : ""));
 }
-
-;// CONCATENATED MODULE: ./src/3_8/ui_elements/uiSunTimes.ts
-
-
-const { BoxLayout, IconType: uiSunTimes_IconType, Icon, Align } = imports.gi.St;
-const { ActorAlign } = imports.gi.Clutter;
-const STYLE_ASTRONOMY = 'weather-current-astronomy';
-class SunTimesUI {
-    get actor() {
-        return this._actor;
-    }
-    get config() {
-        return this.app.config;
-    }
-    constructor(app) {
-        this.OnConfigChanged = (config, showSunrise, data) => {
-            this.Display(data.sunrise, data.sunset, data.location.timeZone);
-        };
-        this.app = app;
-        this.config.ShowSunriseChanged.Subscribe(this.app.AfterRefresh(this.OnConfigChanged));
-    }
-    Rebuild(config, textColorStyle) {
-        this.sunriseLabel = Label({ text: ELLIPSIS, style: textColorStyle });
-        this.sunsetLabel = Label({ text: ELLIPSIS, style: textColorStyle });
-        const sunriseBox = new BoxLayout();
-        const sunsetBox = new BoxLayout();
-        const sunsetIcon = new Icon({
-            icon_name: "sunset-symbolic",
-            icon_type: uiSunTimes_IconType.SYMBOLIC,
-            icon_size: 24,
-            style: textColorStyle
-        });
-        const sunriseIcon = new Icon({
-            icon_name: "sunrise-symbolic",
-            icon_type: uiSunTimes_IconType.SYMBOLIC,
-            icon_size: 24,
-            style: textColorStyle
-        });
-        sunriseBox.add(sunriseIcon);
-        sunsetBox.add(sunsetIcon);
-        const textOptions = {
-            x_fill: true,
-            x_align: Align.START,
-            y_align: Align.MIDDLE,
-            y_fill: false,
-            expand: true
-        };
-        sunriseBox.add(this.sunriseLabel, textOptions);
-        sunsetBox.add(this.sunsetLabel, textOptions);
-        const spacer = Label({ text: BLANK });
-        const sunBox = new BoxLayout({
-            style_class: STYLE_ASTRONOMY,
-            x_align: ActorAlign.CENTER,
-            x_expand: true,
-            y_expand: true,
-        });
-        sunBox.add_actor(sunriseBox);
-        sunBox.add_actor(spacer);
-        sunBox.add_actor(sunsetBox);
-        this._actor = sunBox;
-        return sunBox;
-    }
-    Display(sunrise, sunset, tz) {
-        if (!this.app.config._showSunrise || sunrise == null || sunset == null) {
-            this.actor.hide();
-            return;
-        }
-        this.sunriseLabel.text = (GetHoursMinutes(sunrise, this.app.config._show24Hours, tz));
-        this.sunsetLabel.text = (GetHoursMinutes(sunset, this.app.config._show24Hours, tz));
-        this.actor.show();
-    }
+/** Splits "28 °C (82 °F)" into ["28 °C", "82 °F"]. */
+function SplitTemp(kelvin, config) {
+    const text = TempToUserConfig(kelvin, config);
+    if (text == null)
+        return ["", ""];
+    const m = /^(.*?) \((.*)\)$/.exec(text);
+    return m ? [m[1], m[2]] : [text, ""];
 }
-
-;// CONCATENATED MODULE: ./src/3_8/ui_elements/windBox.ts
-
-
-const { BoxLayout: windBox_BoxLayout, IconType: windBox_IconType, Icon: windBox_Icon, Align: windBox_Align } = imports.gi.St;
-const { ActorAlign: windBox_ActorAlign } = imports.gi.Clutter;
-class WindBox {
-    constructor(app) {
-        this.OnConfigChanged = (config, unit, data) => {
-            this.Display(data.wind.speed, data.wind.degree);
-        };
-        this.OnDisplayWindAsTextChanged = (config, displayWindAsText, data) => {
-            this._label.remove_all_children();
-            if (!displayWindAsText)
-                this._label.add(this.windDirectionIcon, { x_fill: false, y_fill: true, x_align: windBox_Align.MIDDLE, y_align: windBox_Align.MIDDLE, expand: false });
-            this._label.add(this.labelText);
-            this.Display(data.wind.speed, data.wind.degree);
-        };
-        this.app = app;
-        this.app.config.DisplayWindAsTextChanged.Subscribe(this.app.AfterRefresh(this.OnDisplayWindAsTextChanged));
-        this.app.config.WindSpeedUnitChanged.Subscribe(this.app.AfterRefresh(this.OnConfigChanged));
-    }
-    Rebuild(config, textColorStyle) {
-        this._caption = Label({
-            text: _('Wind') + LocalizedColon(config.currentLocale),
-            style: textColorStyle,
-            x_align: imports.gi.Clutter.ActorAlign.END,
-        });
-        this._label = this.BuildLabel(config);
-        return [this._caption, this._label];
-    }
-    BuildLabel(config) {
-        const windBox = new windBox_BoxLayout({ vertical: false });
-        const iconPaddingBottom = Math.round(config.CurrentFontSize * 0.05);
-        const iconPaddingTop = Math.round(config.CurrentFontSize * 0.15);
-        const iconSize = Math.round(config.CurrentFontSize * 0.8);
-        this.labelText = Label({ text: ELLIPSIS, x_expand: true, x_align: windBox_ActorAlign.FILL });
-        this.windDirectionIcon = new windBox_Icon({
-            icon_type: windBox_IconType.SYMBOLIC,
-            icon_name: APPLET_ICON,
-            icon_size: iconSize,
-            style: "padding-right: 5px; padding-top: " + iconPaddingTop + "px; padding-bottom: " + iconPaddingBottom + "px;"
-        });
-        if (!config._displayWindAsText)
-            windBox.add(this.windDirectionIcon, { x_fill: false, y_fill: true, x_align: windBox_Align.MIDDLE, y_align: windBox_Align.MIDDLE, expand: false });
-        windBox.add_actor(this.labelText);
-        return windBox;
-    }
-    Display(windSpeed, windDegree) {
-        if (windSpeed == null || windDegree == null) {
-            this._caption.hide();
-            this._label.hide();
-            return;
-        }
-        const wind_direction = CompassDirection(windDegree);
-        this.windDirectionIcon.icon_name = wind_direction;
-        if (this.app.config._displayWindAsText) {
-            const dirText = CompassDirectionText(windDegree);
-            this.labelText.text = `${(dirText != null ? _(dirText) + " " : "")}${MPStoUserUnits(windSpeed, this.app.config.WindSpeedUnit)}`;
-        }
-        else {
-            this.labelText.text = MPStoUserUnits(windSpeed, this.app.config.WindSpeedUnit);
-        }
-        const unitText = WindSpeedUnitToText(this.app.config.WindSpeedUnit);
-        if (unitText != null)
-            this.labelText.text += " " + unitText;
-        this._caption.show();
-        this._label.show();
-    }
+/** Chance in steps of 10 %, "" when there is nothing worth saying. */
+function ChanceText(precipitation) {
+    var _a;
+    const chance = Math.round(((_a = precipitation === null || precipitation === void 0 ? void 0 : precipitation.chance) !== null && _a !== void 0 ? _a : 0) / 10) * 10;
+    return chance > 0 ? `${chance}%` : "";
+}
+function VolumeText(precipitation, config) {
+    if (!(precipitation === null || precipitation === void 0 ? void 0 : precipitation.volume) || precipitation.volume < 0.1)
+        return "";
+    return `${MillimeterToUserUnits(precipitation.volume, config.DistanceUnit)} ${config.DistanceUnit == "metric" ? _("mm") : _("in")}`;
+}
+function SetIcon(icon, condition, config) {
+    icon.icon_name = config._useCustomMenuIcons ? condition.customIcon : WeatherIconSafely(condition.icons, config.IconType);
+    icon.icon_type = config._useCustomMenuIcons ? ui_IconType.SYMBOLIC : config.IconType;
+}
+function WetName(precipitation) {
+    return precipitation.type == "snow" ? _("Snow") : _("Rain");
+}
+function SetText(button, text) {
+    button.labelActor.text = text;
+    button.accessible_name = text;
+}
+function OpenPage(app, element) {
+    app.ui.menu.close();
+    OpenUrl(element);
+}
+/** Paints with the colour the stylesheet gives the area. fn(cr, width, height, color(alpha)) */
+function Painted(styleClass, fn) {
+    const area = new DrawingArea({ style_class: styleClass, y_align: ActorAlign.CENTER });
+    area.connect("repaint", () => {
+        const cr = area.get_context();
+        const [w, h] = area.get_surface_size();
+        const c = area.get_theme_node().get_foreground_color();
+        fn(cr, w, h, alpha => cr.setSourceRGBA(c.red / 255, c.green / 255, c.blue / 255, alpha));
+        cr.$dispose();
+    });
+    return area;
+}
+function Pill(cr, x, y, w, h) {
+    const r = Math.min(w, h) / 2;
+    cr.newSubPath();
+    cr.arc(x + r, y + r, r, Math.PI, 1.5 * Math.PI);
+    cr.arc(x + w - r, y + r, r, 1.5 * Math.PI, 2 * Math.PI);
+    cr.arc(x + w - r, y + h - r, r, 0, 0.5 * Math.PI);
+    cr.arc(x + r, y + h - r, r, 0.5 * Math.PI, Math.PI);
+    cr.closePath();
+    cr.fill();
+}
+/** A menu item that holds one actor over the whole width. */
+function Block(actor, styleClass) {
+    const item = NK.host(styleClass);
+    item.addActor(actor, { expand: true, span: -1 });
+    return item;
 }
 
 ;// CONCATENATED MODULE: ./src/3_8/ui_elements/uiCurrentWeather.ts
 
-
-
-
-
-
-
-
-const { BoxLayout: uiCurrentWeather_BoxLayout, IconType: uiCurrentWeather_IconType, Icon: uiCurrentWeather_Icon, Align: uiCurrentWeather_Align } = imports.gi.St;
-const { ActorAlign: uiCurrentWeather_ActorAlign } = imports.gi.Clutter;
-const { Tooltip } = imports.ui.tooltips;
-const STYLE_SUMMARYBOX = 'weather-current-summarybox';
-const STYLE_SUMMARY = 'weather-current-summary';
-const STYLE_DATABOX = 'weather-current-databox';
-const STYLE_ICON = 'weather-current-icon';
-const STYLE_ICONBOX = 'weather-current-iconbox';
-const STYLE_DATABOX_CAPTIONS = 'weather-current-databox-captions';
-const STYLE_DATABOX_VALUES = 'weather-current-databox-values';
-const STYLE_LOCATION_SELECTOR = 'location-selector';
-const STYLE_LOCATION = 'weather-current-location';
+const HERO_WIDTH = 448; // the room for icon, temperature and words (see .wx-now)
+/** What it is like now: the place, the temperature, the condition, and whether it will rain. */
 class CurrentWeather {
     constructor(app) {
-        this.OnLocationOverrideChanged = (config, label, data) => {
-            const location = GenerateLocationText(data, config);
-            this.SetLocation(location, data.location.url);
-        };
-        this.NextLocationClicked = () => {
-            const loc = this.app.config.SwitchToNextLocation();
+        this.app = app;
+        const box = new BoxLayout({ vertical: true, style_class: "wx-now" });
+        const top = new BoxLayout({ style_class: "wx-place-row" });
+        this.place = NK.button({ label: " ", cls: "nk-quiet wx-place", onClick: () => OpenPage(this.app, this.place) });
+        this.placeTip = new Tooltip(this.place, "");
+        const step = (next) => {
+            const store = this.app.config;
+            const loc = next ? store.SwitchToNextLocation() : store.SwitchToPreviousLocation();
             void this.app.Refresh({ location: loc !== null && loc !== void 0 ? loc : undefined });
         };
-        this.PreviousLocationClicked = () => {
-            const loc = this.app.config.SwitchToPreviousLocation();
-            void this.app.Refresh({ location: loc !== null && loc !== void 0 ? loc : undefined });
-        };
-        this.app = app;
-        this.actor = new uiCurrentWeather_BoxLayout({
-            style_class: STYLE_ICONBOX,
-            x_align: imports.gi.Clutter.ActorAlign.CENTER,
-            y_align: imports.gi.Clutter.ActorAlign.CENTER,
-        });
-        this.sunTimesUI = new SunTimesUI(app);
-        this.windBox = new WindBox(app);
-        this.app.config.LocStore.StoreChanged.Subscribe((s, a) => this.onLocationStorageChanged(s, a));
-        this.app.config.ImmediatePrecipChanged.Subscribe(this.app.AfterRefresh((config, precip, data) => this.SetPrecipitation(data, config)));
-        this.app.config.PrecipOutlookChanged.Subscribe(this.app.AfterRefresh((config, outlook, data) => this.SetPrecipitation(data, config)));
-        this.app.config.Show24HoursChanged.Subscribe(this.app.AfterRefresh((config, show24h, data) => this.SetPrecipitation(data, config)));
-        this.app.config.LocationLabelOverrideChanged.Subscribe(this.app.AfterRefresh(this.OnLocationOverrideChanged));
-        this.app.config.PressureUnitChanged.Subscribe(this.app.AfterRefresh((config, pressure, data) => this.SetPressure(data.pressure)));
-        this.app.config.UV_IndexChanged.Subscribe(this.app.AfterRefresh((config, uvIndex, data) => this.SetUVIndex(data.uvIndex, config._uvIndex)));
+        this.previous = NK.button({ icon: "xsi-go-previous", tip: _("Previous location"), cls: "nk-quiet", onClick: () => step(false) });
+        this.next = NK.button({ icon: "xsi-go-next", tip: _("Next location"), cls: "nk-quiet", onClick: () => step(true) });
+        top.add_child(this.place);
+        top.add_child(new Widget({ x_expand: true }));
+        top.add_child(this.previous);
+        top.add_child(this.next);
+        box.add_child(top);
+        const main = new BoxLayout({ style_class: "wx-main" });
+        this.icon = new Icon({ icon_size: 56, style_class: "wx-now-icon", y_align: ActorAlign.CENTER });
+        this.temperature = NK.label("", "wx-temperature");
+        this.temperature.clutter_text.ellipsize = EllipsizeMode.NONE;
+        const words = new BoxLayout({ vertical: true, x_expand: true, y_align: ActorAlign.CENTER, style_class: "wx-words" });
+        this.condition = NK.wrapLabel("", "nk-title");
+        this.feels = NK.label("", "wx-feels");
+        this.range = NK.label("", "wx-feels");
+        for (const l of [this.condition, this.feels, this.range])
+            words.add_child(l);
+        for (const a of [this.icon, this.temperature, words])
+            main.add_child(a);
+        box.add_child(main);
+        this.rain = new BoxLayout({ style_class: "wx-rain" });
+        this.rainIcon = NK.icon("xsi-weather-showers", 16, "wx-rain-icon");
+        this.rainText = NK.label("", "", { x_expand: true });
+        this.rain.add_child(this.rainIcon);
+        this.rain.add_child(this.rainText);
+        box.add_child(this.rain);
+        this.item = Block(box, "wx-now-item");
     }
     Display(weather, config) {
-        try {
-            if (this.app.config.LocStore.ShouldShowLocationSelectors(config.CurrentLocation))
-                this.ShowLocationSelectors();
-            else
-                this.HideLocationSelectors();
-            const location = GenerateLocationText(weather, config);
-            this.SetLocation(location, weather.location.url);
-            this.SetConditionText(weather.condition.description);
-            this.SetWeatherIcon(weather.condition.icons, weather.condition.customIcon);
-            this.SetTemperature(weather.temperature);
-            this.SetHumidity(weather.humidity);
-            this.windBox.Display(weather.wind.speed, weather.wind.degree);
-            this.SetPressure(weather.pressure);
-            this.SetDewPointField(weather.dewPoint);
-            this.SetAPIUniqueField(weather.extra_field);
-            this.sunTimesUI.Display(weather.sunrise, weather.sunset, weather.location.timeZone);
-            this.SetUVIndex(weather.uvIndex, config._uvIndex);
-            this.SetPrecipitation(weather, config);
-            return true;
-        }
-        catch (e) {
-            if (e instanceof Error)
-                logger_Logger.Error("DisplayWeatherError: " + e.message, e);
-            return false;
-        }
+        var _a, _b;
+        this.ShowSelectors();
+        SetText(this.place, GenerateLocationText(weather, config));
+        this.place.url = weather.location.url;
+        this.place.reactive = this.place.can_focus = !!weather.location.url;
+        this.place.remove_style_pseudo_class("insensitive");
+        this.placeTip.set_text(weather.location.url ? _("Open in the browser") : "");
+        SetIcon(this.icon, weather.condition, config);
+        const [first, second] = SplitTemp(weather.temperature, config);
+        NK.show(this.temperature, first);
+        NK.show(this.condition, weather.condition.description);
+        this.FitCondition();
+        const extra = weather.extra_field;
+        const feels = (extra === null || extra === void 0 ? void 0 : extra.type) == "temperature" ? `${_(extra.name)} ${ShortTemp(extra.value, config)}` : "";
+        NK.show(this.feels, [second, feels].filter(Boolean).join(" · "));
+        const today = (_b = (_a = weather.forecasts) === null || _a === void 0 ? void 0 : _a.find(d => OnSameDay(d.date, DateTime.utc().setZone(d.date.zone)))) !== null && _b !== void 0 ? _b : null;
+        const ends = today == null ? [] : [
+            today.temp_max == null ? "" : _("High {temp}", { temp: ShortTemp(today.temp_max, config) }),
+            today.temp_min == null ? "" : _("Low {temp}", { temp: ShortTemp(today.temp_min, config) })
+        ].filter(Boolean);
+        NK.show(this.range, ends.join(" · "));
+        const [text, wet] = this.RainText(weather, config);
+        this.rain.visible = text != null;
+        this.rainText.text = text !== null && text !== void 0 ? text : "";
+        this.rainIcon.icon_name = wet ? "xsi-weather-showers" : "xsi-emblem-ok";
+        this.rain.change_style_pseudo_class("checked", wet);
     }
-    ;
-    UpdateIconType(iconType) {
-        this.weatherIcon.icon_type = iconType;
-    }
-    Destroy() {
-        this.actor.destroy_all_children();
-    }
-    Rebuild(config, textColorStyle) {
-        this.Destroy();
-        this.weatherIcon = new uiCurrentWeather_Icon({
-            icon_type: config.IconType,
-            icon_size: 64,
-            icon_name: APPLET_ICON,
-            style_class: STYLE_ICON
-        });
-        this.actor.add_actor(this.weatherIcon);
-        this.actor.add(this.BuildMiddleColumn(config, textColorStyle));
-        this.actor.add(this.BuildRightColumn(textColorStyle, config));
-    }
-    ;
-    BuildMiddleColumn(config, textColorStyle) {
-        this.weatherSummary = Label({ text: _('Loading ...'), style_class: STYLE_SUMMARY });
-        const middleColumn = new uiCurrentWeather_BoxLayout({ vertical: true, style_class: STYLE_SUMMARYBOX });
-        middleColumn.add(this.BuildLocationSection());
-        middleColumn.add(this.weatherSummary, { expand: true, x_align: uiCurrentWeather_Align.MIDDLE, y_align: uiCurrentWeather_Align.MIDDLE, x_fill: false, y_fill: false });
-        this.immediatePrecipitationLabel = Label({ style_class: "weather-immediate-precipitation" });
-        this.immediatePrecipitationBox = new uiCurrentWeather_BoxLayout({ x_align: uiCurrentWeather_ActorAlign.CENTER });
-        this.immediatePrecipitationBox.add_actor(this.immediatePrecipitationLabel);
-        this.immediatePrecipitationBox.hide();
-        middleColumn.add_actor(this.immediatePrecipitationBox);
-        const sunBox = new uiCurrentWeather_BoxLayout({
-            x_align: uiCurrentWeather_ActorAlign.CENTER,
-            vertical: false,
-            x_expand: true,
-        });
-        sunBox.add_actor(this.sunTimesUI.Rebuild(config, textColorStyle));
-        const uvIndexBox = new uiCurrentWeather_BoxLayout();
-        this.uvIndexIcon = new uiCurrentWeather_Icon({
-            icon_name: "uv-index-symbolic",
-            icon_type: uiCurrentWeather_IconType.SYMBOLIC,
-            icon_size: 20,
-            style_class: "weather-current-uvindex",
-            reactive: true,
-        });
-        this.uvIndexIcon.hide();
-        this.uvIndexTooltip = new Tooltip(this.uvIndexIcon, "");
-        uvIndexBox.add(this.uvIndexIcon);
-        sunBox.add_actor(uvIndexBox);
-        middleColumn.add_actor(sunBox);
-        return middleColumn;
-    }
-    BuildRightColumn(textColorStyle, config) {
-        this.temperatureLabel = Label();
-        this.humidityLabel = Label();
-        this.pressureLabel = Label();
-        this.dewPointLabel = Label();
-        this.apiUniqueLabel = Label();
-        this.temperatureCaption = Label({
-            text: _('Temperature') + LocalizedColon(config.currentLocale),
-            style: textColorStyle,
-            x_align: imports.gi.Clutter.ActorAlign.END,
-        });
-        this.humidityCaption = Label({
-            text: _('Humidity') + LocalizedColon(config.currentLocale),
-            style: textColorStyle,
-            x_align: imports.gi.Clutter.ActorAlign.END,
-        });
-        this.pressureCaption = Label({
-            text: _('Pressure') + LocalizedColon(config.currentLocale),
-            style: textColorStyle,
-            x_align: imports.gi.Clutter.ActorAlign.END,
-        });
-        this.dewPointCaption = Label({
-            text: _("Dew Point") + LocalizedColon(config.currentLocale),
-            style: textColorStyle,
-            x_align: imports.gi.Clutter.ActorAlign.END,
-        });
-        this.apiUniqueCaption = Label({
-            style: textColorStyle,
-            x_align: imports.gi.Clutter.ActorAlign.END,
-        });
-        const [windCaption, windLabel] = this.windBox.Rebuild(config, textColorStyle);
-        const rb_captions = new uiCurrentWeather_BoxLayout({ vertical: true, style_class: STYLE_DATABOX_CAPTIONS });
-        const rb_values = new uiCurrentWeather_BoxLayout({
-            vertical: true,
-            style_class: STYLE_DATABOX_VALUES,
-        });
-        rb_captions.add(this.temperatureCaption);
-        rb_captions.add(this.humidityCaption);
-        rb_captions.add(this.pressureCaption);
-        rb_captions.add(windCaption);
-        rb_captions.add(this.dewPointCaption);
-        rb_captions.add(this.apiUniqueCaption);
-        rb_values.add(this.temperatureLabel);
-        rb_values.add(this.humidityLabel);
-        rb_values.add(this.pressureLabel);
-        rb_values.add(windLabel);
-        rb_values.add(this.dewPointLabel);
-        rb_values.add(this.apiUniqueLabel);
-        const rightColumn = new uiCurrentWeather_BoxLayout({
-            style_class: STYLE_DATABOX
-        });
-        rightColumn.add(rb_captions);
-        rightColumn.add(rb_values);
-        return rightColumn;
-    }
-    BuildLocationSection() {
-        this.locationButton = new WeatherButton({
-            reactive: true,
-            label: _('Refresh'),
-            x_expand: true,
-            x_align: uiCurrentWeather_Align.MIDDLE,
-            style_class: STYLE_LOCATION
-        });
-        this.location = this.locationButton.actor;
-        this.location.connect(SIGNAL_CLICKED, () => {
-            if (this.app.encounteredError)
-                void this.app.Refresh({ rebuild: true });
-            else if (this.locationButton.url == null)
-                return;
-            else
-                OpenUrl(this.locationButton);
-        });
-        this.nextLocationButton = new WeatherButton({
-            reactive: true,
-            can_focus: true,
-            child: new uiCurrentWeather_Icon({
-                icon_type: uiCurrentWeather_IconType.SYMBOLIC,
-                icon_size: this.app.config.CurrentFontSize,
-                icon_name: "custom-right-arrow-symbolic",
-                style_class: STYLE_LOCATION_SELECTOR
-            }),
-        });
-        this.nextLocationButton.actor.connect(SIGNAL_CLICKED, this.NextLocationClicked);
-        this.previousLocationButton = new WeatherButton({
-            reactive: true,
-            can_focus: true,
-            child: new uiCurrentWeather_Icon({
-                icon_type: uiCurrentWeather_IconType.SYMBOLIC,
-                icon_size: this.app.config.CurrentFontSize,
-                icon_name: "custom-left-arrow-symbolic",
-                style_class: STYLE_LOCATION_SELECTOR
-            }),
-        });
-        this.previousLocationButton.actor.connect(SIGNAL_CLICKED, this.PreviousLocationClicked);
-        const box = new uiCurrentWeather_BoxLayout();
-        box.add(this.previousLocationButton.actor, { x_fill: false, x_align: uiCurrentWeather_Align.START, y_align: uiCurrentWeather_Align.MIDDLE, expand: false });
-        box.add(this.location, { x_fill: true, expand: true });
-        box.add(this.nextLocationButton.actor, { x_fill: false, x_align: uiCurrentWeather_Align.END, y_align: uiCurrentWeather_Align.MIDDLE, expand: false });
-        return box;
-    }
-    SetPrecipitation(weather, config) {
-        if (this.SetImmediatePrecipitation(weather.immediatePrecipitation, config))
+    /** Two lines for a long description: a menu does not work out the height of wrapped text by itself. */
+    FitCondition() {
+        this.condition.set_height(-1);
+        if (!this.condition.get_stage())
             return;
-        const outlook = config._precipOutlook ? PrecipitationOutlook(weather.hourlyForecasts, config, weather.location.timeZone) : null;
-        if (outlook == null) {
-            this.immediatePrecipitationBox.hide();
-            return;
-        }
-        this.immediatePrecipitationLabel.text = outlook;
-        this.immediatePrecipitationBox.show();
+        const layout = this.condition.create_pango_layout(this.condition.text);
+        layout.set_font_description(this.condition.get_theme_node().get_font());
+        const [width, height] = layout.get_pixel_size();
+        const room = HERO_WIDTH - this.icon.icon_size - this.temperature.get_preferred_width(-1)[1] - 32;
+        if (width > room)
+            this.condition.set_height(2 * height + 2);
     }
-    SetImmediatePrecipitation(precip, config) {
-        if (!config._immediatePrecip || !precip || precip.end == null || precip.start == null) {
-            this.immediatePrecipitationBox.hide();
-            return false;
-        }
-        this.immediatePrecipitationBox.show();
-        if (precip.start == -1) {
-            this.immediatePrecipitationBox.hide();
-            return false;
-        }
-        else if (precip.start == 0) {
-            if (precip.end != -1)
-                this.immediatePrecipitationLabel.text = _("Precipitation will end in {precipEnd} minutes", { precipEnd: precip.end.toString() });
-            else
-                this.immediatePrecipitationLabel.text = _("Precipitation won't end in within an hour");
-        }
-        else {
-            this.immediatePrecipitationLabel.text = _("Precipitation will start within {precipStart} minutes", { precipStart: precip.start.toString() });
-        }
-        return true;
+    /** Will it rain? [sentence or null, whether it will] */
+    RainText(weather, config) {
+        const soon = config._immediatePrecip ? this.SoonText(weather.immediatePrecipitation) : null;
+        if (soon != null)
+            return [soon, true];
+        const provider = this.app.Provider;
+        const hours = weather.hourlyForecasts;
+        if (!config._precipOutlook || hours == null)
+            return [null, false];
+        const outlook = PrecipitationOutlook(hours, config, weather.location.timeZone);
+        if (outlook != null)
+            return [outlook, true];
+        const now = DateTime.utc();
+        const upcoming = hours.filter(h => h.date.plus({ hours: 1 }) > now && h.date < now.plus({ hours: OUTLOOK_HOURS }));
+        if (upcoming.length < OUTLOOK_HOURS / 2 || !((provider === null || provider === void 0 ? void 0 : provider.supportHourlyPrecipChance) || (provider === null || provider === void 0 ? void 0 : provider.supportHourlyPrecipVolume)))
+            return [null, false];
+        const highest = Math.max(...upcoming.map(h => { var _a, _b; return (_b = (_a = h.precipitation) === null || _a === void 0 ? void 0 : _a.chance) !== null && _b !== void 0 ? _b : 0; }));
+        return [highest >= 20 ? _("Small chance of rain in the next 12 hours ({chance}%)", { chance: (Math.round(highest / 10) * 10).toString() }) : _("No rain expected in the next 12 hours"), false];
     }
-    SetAPIUniqueField(extra_field) {
-        if (extra_field == null) {
-            this.apiUniqueCaption.set_style_class_name(STYLE_HIDDEN);
-            this.apiUniqueLabel.set_style_class_name(STYLE_HIDDEN);
-            return;
-        }
-        this.apiUniqueCaption.text = _(extra_field.name) + LocalizedColon(this.app.config.currentLocale);
-        let value = null;
-        switch (extra_field.type) {
-            case "percent":
-                value = PercentToLocale(extra_field.value);
-                break;
-            case "temperature":
-                value = TempToUserConfig(extra_field.value, this.app.config);
-                break;
-            default:
-                value = _(extra_field.value);
-                break;
-        }
-        this.apiUniqueLabel.text = value !== null && value !== void 0 ? value : "";
-        this.apiUniqueCaption.remove_style_class_name(STYLE_HIDDEN);
-        this.apiUniqueLabel.remove_style_class_name(STYLE_HIDDEN);
-    }
-    SetDewPointField(dewPoint) {
-        if (dewPoint == null) {
-            this.dewPointCaption.set_style_class_name(STYLE_HIDDEN);
-            this.dewPointLabel.set_style_class_name(STYLE_HIDDEN);
-            return;
-        }
-        const temp = TempToUserConfig(dewPoint, this.app.config);
-        this.dewPointCaption.remove_style_class_name(STYLE_HIDDEN);
-        this.dewPointLabel.remove_style_class_name(STYLE_HIDDEN);
-        this.dewPointLabel.set_text(temp);
-    }
-    SetWeatherIcon(iconNames, customIconName) {
-        if (this.app.config._useCustomMenuIcons) {
-            this.weatherIcon.icon_name = customIconName;
-            this.UpdateIconType(uiCurrentWeather_IconType.SYMBOLIC);
-        }
-        else {
-            const icon = WeatherIconSafely(iconNames, this.app.config.IconType);
-            this.weatherIcon.icon_name = icon;
-            this.UpdateIconType(this.app.config.IconType);
-        }
-    }
-    SetConditionText(condition) {
-        this.weatherSummary.text = condition;
-    }
-    SetTemperature(temperature) {
-        if (temperature == null) {
-            this.temperatureCaption.set_style_class_name(STYLE_HIDDEN);
-            this.temperatureLabel.set_style_class_name(STYLE_HIDDEN);
-            return;
-        }
-        const temp = TempToUserConfig(temperature, this.app.config);
-        this.temperatureLabel.text = temp;
-        this.temperatureCaption.remove_style_class_name(STYLE_HIDDEN);
-        this.temperatureLabel.remove_style_class_name(STYLE_HIDDEN);
-    }
-    SetHumidity(humidity) {
-        if (humidity == null) {
-            this.humidityCaption.set_style_class_name(STYLE_HIDDEN);
-            this.humidityLabel.set_style_class_name(STYLE_HIDDEN);
-            return;
-        }
-        this.humidityLabel.text = PercentToLocale(humidity);
-        this.humidityCaption.remove_style_class_name(STYLE_HIDDEN);
-        this.humidityLabel.remove_style_class_name(STYLE_HIDDEN);
-    }
-    SetPressure(pressure) {
-        if (pressure == null) {
-            this.pressureCaption.set_style_class_name(STYLE_HIDDEN);
-            this.pressureLabel.set_style_class_name(STYLE_HIDDEN);
-            return;
-        }
-        this.pressureLabel.text = PressToUserUnits(pressure, this.app.config._pressureUnit) + ' ' + _(this.app.config._pressureUnit);
-        this.pressureCaption.remove_style_class_name(STYLE_HIDDEN);
-        this.pressureLabel.remove_style_class_name(STYLE_HIDDEN);
-    }
-    SetLocation(locationString, url) {
-        this.location.label = locationString;
-        if (!url)
-            this.locationButton.disable();
-        else
-            this.locationButton.url = url;
-    }
-    SetUVIndex(uvIndex, show) {
-        if (uvIndex == null || !show) {
-            this.uvIndexIcon.hide();
-            return;
-        }
-        this.uvIndexIcon.show();
-        if (uvIndex < 3) {
-            this.uvIndexIcon.hide();
-            this.uvIndexIcon.style = "color: #00FF00";
-            this.uvIndexTooltip.set_text(_("Low Risk of Harm from sun exposure, UV Index: {uvIndex}", { uvIndex: uvIndex.toString() }));
-        }
-        else if (uvIndex < 6) {
-            this.uvIndexIcon.style = "color: #FFFF00";
-            this.uvIndexTooltip.set_text(_("Moderate Risk of Harm from sun exposure, UV Index: {uvIndex}", { uvIndex: uvIndex.toString() }));
-        }
-        else if (uvIndex < 8) {
-            this.uvIndexIcon.style = "color: #FF8000";
-            this.uvIndexTooltip.set_text(_("High Risk of Harm from sun exposure, UV Index: {uvIndex}", { uvIndex: uvIndex.toString() }));
-        }
-        else if (uvIndex < 11) {
-            this.uvIndexIcon.style = "color: #FF0000";
-            this.uvIndexTooltip.set_text(_("Very High of Harm from sun exposure, Risk UV Index: {uvIndex}", { uvIndex: uvIndex.toString() }));
-        }
-        else {
-            this.uvIndexIcon.style = "color: #FF00FF";
-            this.uvIndexTooltip.set_text(_("Extreme Risk of Harm from sun exposure, UV Index: {uvIndex}", { uvIndex: uvIndex.toString() }));
-        }
-    }
-    onLocationStorageChanged(sender, itemCount) {
-        logger_Logger.Debug("On location storage callback called, number of locations now " + itemCount.toString());
-        if (this.app.config.LocStore.ShouldShowLocationSelectors(this.app.config.CurrentLocation))
-            this.ShowLocationSelectors();
-        else
-            this.HideLocationSelectors();
-    }
-    ShowLocationSelectors() {
-        var _a, _b, _c, _d;
-        (_b = (_a = this.nextLocationButton) === null || _a === void 0 ? void 0 : _a.actor) === null || _b === void 0 ? void 0 : _b.show();
-        (_d = (_c = this.previousLocationButton) === null || _c === void 0 ? void 0 : _c.actor) === null || _d === void 0 ? void 0 : _d.show();
-    }
-    HideLocationSelectors() {
-        var _a, _b, _c, _d;
-        (_b = (_a = this.nextLocationButton) === null || _a === void 0 ? void 0 : _a.actor) === null || _b === void 0 ? void 0 : _b.hide();
-        (_d = (_c = this.previousLocationButton) === null || _c === void 0 ? void 0 : _c.actor) === null || _d === void 0 ? void 0 : _d.hide();
-    }
-}
-
-;// CONCATENATED MODULE: ./src/3_8/ui_elements/uiForecasts.ts
-
-
-
-
-
-
-
-const { Bin, BoxLayout: uiForecasts_BoxLayout, Icon: uiForecasts_Icon, Widget } = imports.gi.St;
-const { GridLayout, Orientation } = imports.gi.Clutter;
-const STYLE_FORECAST_ICON = 'weather-forecast-icon';
-const STYLE_FORECAST_DATABOX = 'weather-forecast-databox';
-const STYLE_FORECAST_DAY = 'weather-forecast-day';
-const STYLE_FORECAST_SUMMARY = 'weather-forecast-summary';
-const STYLE_FORECAST_TEMPERATURE = 'weather-forecast-temperature';
-const STYLE_FORECAST_WIND = 'weather-forecast-wind';
-const STYLE_FORECAST_BOX = 'weather-forecast-box';
-const STYLE_FORECAST_CONTAINER = 'weather-forecast-container';
-const STYLE_FORECAST = 'forecast';
-class UIForecasts {
-    constructor(app) {
-        this.DayClicked = new Event();
-        this.DayHovered = new Event();
-        this.OnConfigChanged = (config, value, data) => {
-            this.Display(data, config);
-        };
-        this.OnForecastDaysChanged = (config, forecastDays, data) => {
-            if (config.textColorStyle == null)
-                return;
-            this.Rebuild(config, config.textColorStyle);
-            this.Display(data, config);
-        };
-        this.app = app;
-        this.actor = new Bin({ style_class: STYLE_FORECAST });
-        this.DayClickedCallback = (s) => this.OnDayClicked(s);
-        this.DayHoveredCallback = (s) => this.OnDayHovered(s);
-        this.app.config.ShowForecastDatesChanged.Subscribe(this.app.AfterRefresh(this.OnConfigChanged));
-        this.app.config.TemperatureHighFirstChanged.Subscribe(this.app.AfterRefresh(this.OnConfigChanged));
-        this.app.config.ShowForecastWindChanged.Subscribe(this.app.AfterRefresh(this.OnConfigChanged));
-        this.app.config.WindSpeedUnitChanged.Subscribe(this.app.AfterRefresh(this.OnConfigChanged));
-        this.app.config.DisplayWindAsTextChanged.Subscribe(this.app.AfterRefresh(this.OnConfigChanged));
-        this.app.config.ForecastDaysChanged.Subscribe(this.app.AfterRefresh(this.OnForecastDaysChanged));
-    }
-    UpdateIconType(iconType) {
-        if (!this.forecasts)
-            return;
-        for (const forecast of this.forecasts) {
-            if (!(forecast === null || forecast === void 0 ? void 0 : forecast.Icon))
-                continue;
-            forecast.Icon.icon_type = iconType;
-        }
-    }
-    Display(weather, config) {
-        try {
-            if (!weather.forecasts)
-                return false;
-            if (this.forecasts.length > weather.forecasts.length)
-                this.Rebuild(this.app.config, this.app.config.textColorStyle, weather.forecasts.length);
-            const len = Math.min(this.forecasts.length, weather.forecasts.length);
-            for (let i = 0; i < len; i++) {
-                const forecastData = weather.forecasts[i];
-                const forecastUi = this.forecasts[i];
-                const comment = (config._shortConditions) ? forecastData.condition.main : forecastData.condition.description;
-                const dayName = GetDayName(forecastData.date, {
-                    showDate: config._showForecastDates,
-                    tz: weather.location.timeZone
-                });
-                forecastUi.Day.actor.label = dayName;
-                forecastUi.Day.Hovered.Unsubscribe(this.DayHoveredCallback);
-                forecastUi.Day.Clicked.Unsubscribe(this.DayClickedCallback);
-                let hasHourlyWeather = false;
-                if (weather.hourlyForecasts != null) {
-                    for (let index = 0; index < this.app.GetMaxHourlyForecasts(); index++) {
-                        const element = weather.hourlyForecasts[index];
-                        if (!element)
-                            break;
-                        if (OnSameDay(element.date, forecastData.date)) {
-                            hasHourlyWeather = true;
-                            break;
-                        }
-                    }
-                }
-                forecastUi.Day.ID = forecastData.date;
-                if (hasHourlyWeather) {
-                    forecastUi.Day.enable();
-                    forecastUi.Day.Hovered.Subscribe(this.DayHoveredCallback);
-                    forecastUi.Day.Clicked.Subscribe(this.DayClickedCallback);
-                }
-                else {
-                    forecastUi.Day.disable();
-                }
-                forecastUi.Temperature.text = TempRangeToUserConfig(forecastData.temp_min, forecastData.temp_max, config);
-                forecastUi.Summary.text = comment;
-                const windText = config._showForecastWind ? WindToUserText(forecastData.wind, config) : null;
-                forecastUi.Wind.text = windText !== null && windText !== void 0 ? windText : "";
-                if (windText == null)
-                    forecastUi.Wind.hide();
-                else
-                    forecastUi.Wind.show();
-                forecastUi.Icon.icon_name = (config._useCustomMenuIcons) ? forecastData.condition.customIcon : WeatherIconSafely(forecastData.condition.icons, config.IconType);
-            }
-            return true;
-        }
-        catch (e) {
-            this.app.ShowError({
-                type: "hard",
-                detail: "unknown",
-                message: _("Forecast parsing failed, see logs for more details."),
-                userError: false
-            });
-            if (e instanceof Error)
-                logger_Logger.Error("DisplayForecastError: " + e.message, e);
-            return false;
-        }
-    }
-    ;
-    Rebuild(config, textColorStyle, availableHours = null) {
-        this.Destroy();
-        this.forecasts = [];
-        this.grid = new GridLayout({
-            orientation: config._verticalOrientation ? Orientation.VERTICAL : Orientation.VERTICAL
-        });
-        this.grid.set_column_homogeneous(true);
-        const table = new Widget({
-            layout_manager: this.grid,
-            style_class: STYLE_FORECAST_CONTAINER
-        });
-        this.actor.set_child(table);
-        const maxDays = availableHours !== null && availableHours !== void 0 ? availableHours : this.app.GetMaxForecastDays();
-        let maxRow = config._forecastRows;
-        let maxCol = config._forecastColumns;
-        if (config._verticalOrientation) {
-            [maxRow, maxCol] = [maxCol, maxRow];
-        }
-        let curRow = 0;
-        let curCol = 0;
-        for (let i = 0; i < maxDays; i++) {
-            const forecastWeather = {};
-            if (curCol >= maxCol) {
-                curRow++;
-                curCol = 0;
-            }
-            if (curRow >= maxRow)
-                break;
-            forecastWeather.Icon = new uiForecasts_Icon({
-                icon_type: config.IconType,
-                icon_size: 48,
-                icon_name: APPLET_ICON,
-                style_class: STYLE_FORECAST_ICON
-            });
-            forecastWeather.Day = new WeatherButton({
-                style_class: STYLE_FORECAST_DAY,
-                reactive: true,
-                style: textColorStyle,
-                label: ""
-            }, true);
-            forecastWeather.Day.disable();
-            forecastWeather.Summary = Label({
-                style_class: STYLE_FORECAST_SUMMARY,
-                reactive: true
-            });
-            forecastWeather.Summary.clutter_text.line_wrap = true;
-            if (config._dataService === Services.PirateWeather) {
-                forecastWeather.Summary.natural_width = 200;
-            }
-            forecastWeather.Temperature = Label({
-                style_class: STYLE_FORECAST_TEMPERATURE
-            });
-            forecastWeather.Wind = Label({
-                style_class: STYLE_FORECAST_WIND,
-                visible: false
-            });
-            const by = new uiForecasts_BoxLayout({
-                vertical: true,
-                style_class: STYLE_FORECAST_DATABOX
-            });
-            by.add(forecastWeather.Day.actor, { x_align: imports.gi.St.Align.START, expand: false, x_fill: false });
-            by.add_actor(forecastWeather.Summary);
-            by.add(forecastWeather.Temperature, { expand: true, x_fill: true });
-            by.add_actor(forecastWeather.Wind);
-            const bb = new uiForecasts_BoxLayout({
-                style_class: STYLE_FORECAST_BOX
-            });
-            bb.add_actor(forecastWeather.Icon);
-            bb.add_actor(by);
-            this.forecasts[i] = forecastWeather;
-            if (!config._verticalOrientation) {
-                this.grid.attach(bb, curCol, curRow, 1, 1);
-            }
-            else {
-                this.grid.attach(bb, curRow, curCol, 1, 1);
-            }
-            curCol++;
-        }
-    }
-    Destroy() {
-        if (this.actor.get_child() != null)
-            this.actor.get_child().destroy();
-    }
-    OnDayHovered(sender) {
-        if (sender.ID == null)
-            return;
-        logger_Logger.Debug("Day Hovered: " + sender.ID.toJSDate().toDateString());
-        this.DayHovered.Invoke(sender, sender.ID);
-    }
-    OnDayClicked(sender) {
-        if (sender.ID == null)
-            return;
-        logger_Logger.Debug("Day Clicked: " + sender.ID.toJSDate().toDateString());
-        this.DayClicked.Invoke(sender, sender.ID);
-    }
-}
-
-;// CONCATENATED MODULE: ./src/3_8/ui_elements/uiHourlyForecasts.ts
-
-
-
-
-const { PolicyType } = imports.gi.Gtk;
-const { ScrollDirection } = imports.gi.Clutter;
-const { addTween } = imports.ui.tweener;
-const { Tooltip: uiHourlyForecasts_Tooltip } = imports.ui.tooltips;
-const { BoxLayout: uiHourlyForecasts_BoxLayout, Side, ScrollView, Icon: uiHourlyForecasts_Icon, Align: uiHourlyForecasts_Align } = imports.gi.St;
-class UIHourlyForecasts {
-    get Toggled() {
-        return this.hourlyToggled;
-    }
-    get CurrentScrollIndex() {
-        return this.actor.get_hscroll_bar().get_adjustment().get_value();
-    }
-    constructor(app, menu) {
-        this.tempGraphHeight = 45;
-        this.volumeGraphWidth = 20;
-        this.hourlyForecasts = [];
-        this.hourlyForecastData = [];
-        this.hourlyContainers = [];
-        this.hourlyToggled = false;
-        this.availableWidth = null;
-        this.hourlyBoxHorizontalPadding = 10;
-        this.onPaintSignal = null;
-        this.canvas = null;
-        this.OnShortHourlyTimeChanged = (config, shortTime, data) => {
-            this.Display(data.hourlyForecasts, config, data.location.timeZone);
-        };
-        this.originalStyle = undefined;
-        this.OnPaint = (owner) => {
-            var _a, _b;
-            if (this.availableWidth == null)
-                return;
-            const ctx = owner.get_context();
-            const maxTemp = this.hourlyForecastData.map(x => x.temp).reduce((p, c) => Math.max(p !== null && p !== void 0 ? p : 0, c !== null && c !== void 0 ? c : 0));
-            const minTemp = this.hourlyForecastData.map(x => x.temp).reduce((p, c) => Math.min(p !== null && p !== void 0 ? p : 0, c !== null && c !== void 0 ? c : 0));
-            const maxPrecipVolume = this.hourlyForecastData.map(x => { var _a; return (_a = x.precipitation) === null || _a === void 0 ? void 0 : _a.volume; }).reduce((p, c) => Math.max(p !== null && p !== void 0 ? p : 0, c !== null && c !== void 0 ? c : 0));
-            const totalHeight = this.hourlyContainers[0].height;
-            const itemWidth = this.hourlyContainers[0].width;
-            const tempHeightOffset = this.hourlyForecasts[0].Hour.get_height() + this.hourlyForecasts[0].Icon.get_height();
-            const precipitationHeight = this.hourlyForecasts[0].PrecipPercent.get_height() + this.hourlyForecasts[0].PrecipVolume.get_height();
-            const tempPadding = 6;
-            const points = [];
-            const precipitation = [];
-            for (let i = 0; i < this.hourlyContainers.length; i++) {
-                const data = this.hourlyForecastData[i];
-                if (data.temp == null)
-                    continue;
-                const ratio = ((data.temp - minTemp) / (maxTemp - minTemp)) * (this.tempGraphHeight - (tempPadding * 2));
-                const height = this.tempGraphHeight - tempPadding - ratio + tempHeightOffset;
-                const midX = itemWidth * i + (itemWidth / 2);
-                points.push({ x: midX, y: height });
-                precipitation.push(((_b = (_a = data.precipitation) === null || _a === void 0 ? void 0 : _a.volume) !== null && _b !== void 0 ? _b : 0));
-            }
-            ctx.setLineWidth(3);
-            if (this.app.config.ForegroundColor == null)
-                ctx.setSourceRGBA(1, 1, 1, 0.5);
-            else
-                ctx.setSourceRGBA(this.app.config.ForegroundColor.red, this.app.config.ForegroundColor.green, this.app.config.ForegroundColor.blue, this.app.config.ForegroundColor.alpha);
-            ctx.moveTo(points[0].x, points[0].y);
-            for (let i = 0; i < points.length; i++) {
-                const p = points[i];
-                ctx.lineTo(p.x, p.y + 2);
-            }
-            ctx.stroke();
-            ctx.setSourceRGBA(0, 0.5, 1, 0.5);
-            for (let i = 0; i < precipitation.length; i++) {
-                const element = precipitation[i];
-                const point = points[i];
-                const normalized = precipitationHeight * (element / Math.max(maxPrecipVolume, 2));
-                ctx.rectangle(point.x - this.volumeGraphWidth / 2, totalHeight - normalized, this.volumeGraphWidth, normalized);
-                ctx.fill();
-            }
-            return true;
-        };
-        this.app = app;
-        this.actor = new ScrollView({
-            hscrollbar_policy: PolicyType.AUTOMATIC,
-            vscrollbar_policy: PolicyType.NEVER,
-            x_fill: true,
-            y_fill: true,
-            y_align: uiHourlyForecasts_Align.MIDDLE,
-            x_align: uiHourlyForecasts_Align.MIDDLE
-        });
-        const hScroll = this.actor.get_hscroll_bar();
-        hScroll.connect("scroll-start", () => { menu.passEvents = true; });
-        hScroll.connect("scroll-stop", () => { menu.passEvents = false; });
-        const vScroll = this.actor.get_vscroll_bar();
-        vScroll.connect("scroll-start", () => { menu.passEvents = true; });
-        vScroll.connect("scroll-stop", () => { menu.passEvents = false; });
-        this.actor.connect("scroll-event", (owner, event) => {
-            const adjustment = hScroll.get_adjustment();
-            const direction = event.get_scroll_direction();
-            const newVal = adjustment.get_value() +
-                ((direction === ScrollDirection.UP) ? -adjustment.step_increment : (direction === ScrollDirection.DOWN) ? adjustment.step_increment : 0);
-            if (global.settings.get_boolean("desktop-effects-on-menus"))
-                addTween(adjustment, { value: newVal, time: 0.25, transition: "easeOutCubic" });
-            else
-                adjustment.set_value(newVal);
-            return false;
-        });
-        this.actor.hide();
-        this.actor.set_clip_to_allocation(true);
-        this.container = new uiHourlyForecasts_BoxLayout({ style_class: "hourly-box" });
-        this.actor.add_actor(this.container);
-        this.app.config.ShortHourlyTimeChanged.Subscribe(this.app.AfterRefresh(this.OnShortHourlyTimeChanged));
-    }
-    DateToScrollIndex(date) {
-        if (this.hourlyForecastDates == null)
+    SoonText(precip) {
+        if (!precip || precip.end == null || precip.start == null || precip.start == -1)
             return null;
-        const itemWidth = this.GetHourlyBoxItemWidth();
-        let midnightIndex = null;
-        for (let index = 0; index < this.hourlyForecastDates.length; index++) {
-            if (OnSameDay(this.hourlyForecastDates[index], date))
-                midnightIndex = index;
-            if (OnSameDay(this.hourlyForecastDates[index].minus({ hours: 6 }), date)) {
-                return index * itemWidth;
-            }
-        }
-        if (midnightIndex != null)
-            return midnightIndex * itemWidth;
-        return null;
+        if (precip.start != 0)
+            return _("Precipitation will start within {precipStart} minutes", { precipStart: precip.start.toString() });
+        return precip.end != -1 ? _("Precipitation will end in {precipEnd} minutes", { precipEnd: precip.end.toString() })
+            : _("Precipitation won't end in within an hour");
     }
-    ScrollTo(index, animate = true) {
-        const adjustment = this.actor.get_hscroll_bar().get_adjustment();
-        const [, lower, upper, , , page_size] = adjustment.get_values();
-        index = Math.max(Math.min(index, upper - page_size), lower);
-        if (global.settings.get_boolean("desktop-effects-on-menus") && animate)
-            addTween(adjustment, { value: index, time: 0.4, transition: "easeInOutCubic" });
-        else
-            adjustment.set_value(index);
-    }
-    UpdateIconType(iconType) {
-        if (!this.hourlyForecasts)
-            return;
-        for (const hourly of this.hourlyForecasts) {
-            if (!(hourly === null || hourly === void 0 ? void 0 : hourly.Icon))
-                continue;
-            hourly.Icon.icon_type = iconType;
-        }
-    }
-    Display(forecasts, config, tz) {
-        var _a, _b;
-        if (!forecasts || !this.hourlyForecasts)
-            return true;
-        if (this.hourlyForecasts.length > forecasts.length) {
-            this.Rebuild(this.app.config, this.app.config.textColorStyle, forecasts.length);
-        }
-        this.hourlyForecastDates = [];
-        this.hourlyForecastData = [];
-        (_a = this.canvas) === null || _a === void 0 ? void 0 : _a.queue_repaint();
-        const max = Math.min(forecasts.length, this.hourlyForecasts.length);
-        for (let index = 0; index < max; index++) {
-            const hour = forecasts[index];
-            const ui = this.hourlyForecasts[index];
-            this.hourlyForecastDates.push(hour.date);
-            this.hourlyForecastData.push(hour);
-            const temp = TempToUserConfig(hour.temp, config, false);
-            if (hour.date.hour == 0) {
-                ui.Hour.text = GetDayName(hour.date, {
-                    tz: tz,
-                    useTodayTomorrow: false,
-                    short: true
-                });
-                ui.Hour.style = "font-weight: bold;";
-            }
-            else {
-                ui.Hour.text = GetHoursMinutes(hour.date, config._show24Hours, tz, config._shortHourlyTime);
-                ui.Hour.style = "font-weight: regular;";
-            }
-            ui.Temperature.text = temp ? `${temp}°` : "";
-            ui.Icon.icon_name = (config._useCustomMenuIcons) ? hour.condition.customIcon : WeatherIconSafely(hour.condition.icons, config.IconType);
-            (_b = ui.SummaryTooltip) === null || _b === void 0 ? void 0 : _b.set_text(this.GenerateTooltipText(hour, config));
-            ui.PrecipPercent.text = this.GeneratePrecipitationChance(hour.precipitation);
-            ui.PrecipVolume.text = this.GeneratePrecipitationVolume(hour.precipitation, config);
-        }
-        this.AdjustHourlyBoxItemWidth();
-        return !(max <= 0);
-    }
-    ResetScroll() {
-        const hscroll = this.actor.get_hscroll_bar();
-        hscroll.get_adjustment().set_value(0);
-    }
-    async Show(width, animate = true) {
-        var _a;
-        this.actor.show();
-        this.actor.hide();
-        this.AdjustHourlyBoxItemWidth(width);
-        const [, naturalHeight] = this.actor.get_preferred_height(width);
-        if (naturalHeight == null)
-            return;
-        logger_Logger.Debug(`hourlyScrollView requested height and is set to: ${naturalHeight}. Original style is ${this.actor.style}`);
-        if (this.originalStyle === undefined)
-            this.originalStyle = this.actor.style;
-        this.actor.show();
-        this.actor.style = ((_a = this.originalStyle) !== null && _a !== void 0 ? _a : "") + "min-height: " + naturalHeight.toString() + "px;";
-        this.hourlyToggled = true;
-        return new Promise((resolve) => {
-            if (naturalHeight == null)
-                return;
-            const height = naturalHeight;
-            if (this.AnimateEnabled && animate) {
-                this.actor.height = 0;
-                addTween(this.actor, {
-                    height: height,
-                    time: 0.3,
-                    transition: "easeOutCubic",
-                    onComplete: () => {
-                        this.actor.set_height(height);
-                        resolve();
-                    }
-                });
-            }
-            else {
-                this.actor.set_height(height);
-                resolve();
-            }
-        });
-    }
-    async Hide(animate = true) {
-        this.hourlyToggled = false;
-        return new Promise((resolve) => {
-            if (this.AnimateEnabled && animate) {
-                addTween(this.actor, {
-                    height: 0,
-                    time: 0.25,
-                    transition: "easeInOutCubic",
-                    onComplete: () => {
-                        this.actor.set_height(-1);
-                        if (this.originalStyle !== undefined) {
-                            this.actor.style = this.originalStyle;
-                            this.originalStyle = undefined;
-                            logger_Logger.Debug("Hourly box original style is restored to: " + this.actor.style);
-                        }
-                        this.actor.hide();
-                        this.ResetScroll();
-                        resolve();
-                    }
-                });
-            }
-            else {
-                this.actor.set_height(-1);
-                if (this.originalStyle !== undefined) {
-                    this.actor.style = this.originalStyle;
-                    this.originalStyle = undefined;
-                    logger_Logger.Debug("Hourly box original style is restored to: " + this.actor.style);
-                }
-                this.ResetScroll();
-                this.actor.hide();
-                resolve();
-            }
-        });
-    }
-    get AnimateEnabled() {
-        if (CompareVersion(imports.misc.config.PACKAGE_VERSION, "5.4.0") < 0)
-            return global.settings.get_boolean("desktop-effects-on-menus");
-        else
-            return global.settings.get_boolean("desktop-effects-on-menus") && global.settings.get_boolean("desktop-effects-workspace");
-    }
-    AdjustHourlyBoxItemWidth(availableWidth) {
-        var _a;
-        const requiredWidth = this.GetHourlyBoxItemWidth();
-        for (const element of this.hourlyContainers) {
-            element.set_width(requiredWidth);
-        }
-        availableWidth !== null && availableWidth !== void 0 ? availableWidth : (availableWidth = (_a = this.availableWidth) !== null && _a !== void 0 ? _a : undefined);
-        if (availableWidth != null) {
-            if (availableWidth - (this.hourlyBoxHorizontalPadding * 2) >= this.hourlyContainers.length * requiredWidth) {
-                this.actor.hscrollbar_policy = PolicyType.NEVER;
-            }
-            else {
-                this.actor.hscrollbar_policy = PolicyType.AUTOMATIC;
-            }
-            this.actor.set_width(availableWidth);
-            this.availableWidth = availableWidth;
-        }
-        return requiredWidth;
-    }
-    GetHourlyBoxItemWidth() {
-        let requiredWidth = 0;
-        if (!this.hourlyForecasts)
-            return requiredWidth;
-        for (let index = 0; index < this.hourlyContainers.length; index++) {
-            const ui = this.hourlyForecasts[index];
-            const hourWidth = ui.Hour.get_preferred_width(-1)[1];
-            const iconWidth = ui.Icon.get_preferred_width(-1)[1];
-            const percipVolumeWidth = ui.PrecipVolume.get_preferred_width(-1)[1];
-            const percipChanceWidth = ui.PrecipPercent.get_preferred_width(-1)[1];
-            const temperatureWidth = ui.Temperature.get_preferred_width(-1)[1];
-            const precipitationWidth = ui.PrecipPercent.get_preferred_width(-1)[1];
-            if (precipitationWidth == null || temperatureWidth == null ||
-                hourWidth == null || iconWidth == null ||
-                percipVolumeWidth == null || percipChanceWidth == null)
-                continue;
-            if (requiredWidth < hourWidth)
-                requiredWidth = hourWidth;
-            if (requiredWidth < iconWidth)
-                requiredWidth = iconWidth;
-            if (requiredWidth < temperatureWidth)
-                requiredWidth = temperatureWidth;
-            if (requiredWidth < precipitationWidth)
-                requiredWidth = precipitationWidth;
-        }
-        return requiredWidth;
-    }
-    Destroy() {
-        var _a;
-        this.container.destroy_all_children();
-        if (this.onPaintSignal)
-            (_a = this.canvas) === null || _a === void 0 ? void 0 : _a.disconnect(this.onPaintSignal);
-    }
-    Rebuild(config, textColorStyle, availableHours = null) {
-        var _a, _b;
-        this.Destroy();
-        const hours = availableHours !== null && availableHours !== void 0 ? availableHours : this.app.GetMaxHourlyForecasts();
-        this.hourlyForecasts = [];
-        this.hourlyContainers = [];
-        const canvas = new imports.gi.St.DrawingArea();
-        const grid = new imports.gi.Clutter.GridLayout();
-        const gridActor = new imports.gi.Clutter.Actor({ layout_manager: grid });
-        grid.attach(canvas, 1, 1, 1, 1);
-        const forecastContainer = new uiHourlyForecasts_BoxLayout();
-        grid.attach(forecastContainer, 1, 1, 1, 1);
-        this.container.add(gridActor, { expand: true, x_fill: true, y_fill: true });
-        for (let index = 0; index < hours; index++) {
-            const box = new uiHourlyForecasts_BoxLayout({ vertical: true, style_class: "hourly-box-item", reactive: true });
-            this.hourlyContainers.push(box);
-            this.hourlyForecasts.push({
-                Hour: Label({
-                    text: "Hour",
-                    style_class: "hourly-time",
-                    style: textColorStyle,
-                    x_align: imports.gi.Clutter.ActorAlign.CENTER,
-                }),
-                Icon: new uiHourlyForecasts_Icon({
-                    icon_type: config.IconType,
-                    icon_size: 24,
-                    icon_name: APPLET_ICON,
-                    style_class: "hourly-icon",
-                    reactive: true
-                }),
-                PrecipPercent: Label({
-                    text: " ",
-                    style_class: "hourly-data",
-                    style: "padding-top: 5px;",
-                    x_align: imports.gi.Clutter.ActorAlign.CENTER,
-                }),
-                PrecipVolume: Label({
-                    text: _(ELLIPSIS),
-                    style_class: "hourly-data",
-                    style: `font-size: 80%; min-width: ${this.volumeGraphWidth}px;`,
-                    x_align: imports.gi.Clutter.ActorAlign.CENTER,
-                }),
-                Temperature: Label({
-                    text: _(ELLIPSIS),
-                    style_class: "hourly-data",
-                    style: `padding-top: ${this.tempGraphHeight}px`,
-                    x_align: imports.gi.Clutter.ActorAlign.CENTER,
-                })
-            });
-            const hourlySet = this.hourlyForecasts[index];
-            hourlySet.PrecipVolume.clutter_text.set_line_wrap(true);
-            box.add_child(hourlySet.Hour);
-            box.add_child(hourlySet.Icon);
-            box.add_child(hourlySet.Temperature);
-            if ((_a = this.app.Provider) === null || _a === void 0 ? void 0 : _a.supportHourlyPrecipChance)
-                box.add_child(hourlySet.PrecipPercent);
-            if ((_b = this.app.Provider) === null || _b === void 0 ? void 0 : _b.supportHourlyPrecipVolume)
-                box.add_child(hourlySet.PrecipVolume);
-            hourlySet.SummaryTooltip = new uiHourlyForecasts_Tooltip(box, _(ELLIPSIS));
-            forecastContainer.add(box, {
-                x_fill: true,
-                x_align: uiHourlyForecasts_Align.MIDDLE,
-                y_align: uiHourlyForecasts_Align.MIDDLE,
-                y_fill: true,
-                expand: true
-            });
-        }
-        this.onPaintSignal = canvas.connect("repaint", this.OnPaint);
-        this.canvas = canvas;
-    }
-    GenerateTooltipText(hour, config) {
-        let text = hour.condition.main;
-        const wind = WindToUserText(hour.wind, config);
-        if (wind != null)
-            text += "\n" + _("Wind") + LocalizedColon(config.currentLocale) + " " + wind;
-        return text;
-    }
-    GeneratePrecipitationVolume(precip, config) {
-        if (!precip)
-            return "";
-        let precipitationText = "";
-        if (!!precip.volume && precip.volume >= 0.1) {
-            precipitationText = `${MillimeterToUserUnits(precip.volume, config.DistanceUnit)}${config.DistanceUnit == "metric" ? _("mm") : _("in")}`;
-        }
-        return precipitationText;
-    }
-    GeneratePrecipitationChance(precip) {
-        var _a;
-        if (!precip)
-            return "";
-        let precipitationText = "";
-        const chance = (Math.round(((_a = precip.chance) !== null && _a !== void 0 ? _a : 0) / 10) * 10);
-        if (chance) {
-            precipitationText = (NotEmpty(precipitationText)) ? (precipitationText + ", ") : "";
-            precipitationText += (chance.toString() + "%");
-        }
-        return precipitationText;
-    }
-    GetScrollViewHeight() {
-        let boxItemHeight = 0;
-        if (!this.hourlyForecasts)
-            return boxItemHeight;
-        for (let index = 0; index < this.hourlyContainers.length; index++) {
-            const ui = this.hourlyForecasts[index];
-            logger_Logger.Debug("Height requests of Hourly box Items: " + index);
-            const hourHeight = ui.Hour.get_preferred_height(-1)[1];
-            const iconHeight = ui.Icon.get_preferred_height(-1)[1];
-            const summaryHeight = ui.PrecipVolume.get_preferred_height(-1)[1];
-            const temperatureHeight = ui.Temperature.get_preferred_height(-1)[1];
-            const precipitationHeight = ui.PrecipPercent.get_preferred_height(-1)[1];
-            if (precipitationHeight == null || temperatureHeight == null ||
-                hourHeight == null || iconHeight == null || summaryHeight == null)
-                continue;
-            const itemHeight = hourHeight + iconHeight + summaryHeight + temperatureHeight + precipitationHeight;
-            if (boxItemHeight < itemHeight)
-                boxItemHeight = itemHeight;
-        }
-        logger_Logger.Debug("Final Hourly box item height is: " + boxItemHeight);
-        const scrollBarHeight = this.actor.get_hscroll_bar().get_preferred_width(-1)[1];
-        logger_Logger.Debug("Scrollbar height is " + scrollBarHeight);
-        const theme = this.container.get_theme_node();
-        const styling = theme.get_margin(Side.TOP) + theme.get_margin(Side.BOTTOM) + theme.get_padding(Side.TOP) + theme.get_padding(Side.BOTTOM);
-        logger_Logger.Debug("ScrollbarBox vertical padding and margin is: " + styling);
-        return (boxItemHeight + (scrollBarHeight !== null && scrollBarHeight !== void 0 ? scrollBarHeight : 0) + styling);
+    ShowSelectors() {
+        const several = this.app.config.LocStore.ShouldShowLocationSelectors(this.app.config.CurrentLocation);
+        this.previous.visible = this.next.visible = several;
     }
 }
 
-;// CONCATENATED MODULE: ./src/3_8/ui_elements/uiBar.ts
+;// CONCATENATED MODULE: ./src/3_8/ui_elements/uiAlerts.ts
 
-
-
-
-
-
-
-const { BoxLayout: uiBar_BoxLayout, IconType: uiBar_IconType, Bin: uiBar_Bin, Icon: uiBar_Icon, Align: uiBar_Align, Button: uiBar_Button, Side: uiBar_Side } = imports.gi.St;
-const { Tooltip: uiBar_Tooltip } = imports.ui.tooltips;
-const STYLE_BAR = 'bottombar';
-class UIBar {
-    get Actor() {
-        return this.actor;
-    }
+/** Official warnings: one line that cannot be overlooked; a click shows all of them in a window. */
+class UIAlerts {
     constructor(app) {
-        this.ToggleClicked = new Event();
-        this.providerCreditButton = null;
-        this.hourlyButton = null;
-        this._timestamp = null;
-        this.timestampTooltip = null;
-        this.warningButtonIcon = null;
-        this.warningButton = null;
-        this.warningButtonTooltip = null;
-        this.refreshIcon = null;
-        this.WarningClicked = async () => {
-            var _a;
-            if (((_a = this.app.CurrentData) === null || _a === void 0 ? void 0 : _a.alerts) == null)
-                return;
-            await this.PushAlertWindow(this.app.CurrentData.alerts.map(alert => (Object.assign(Object.assign({}, alert), { color: GetAlertColor(alert.level, this.app.ui.LightTheme) }))));
-        };
         this.app = app;
-        this.actor = new uiBar_BoxLayout({ vertical: false, style_class: STYLE_BAR });
+        this.title = NK.label("", "wx-alert-title");
+        this.more = NK.label("", "nk-sub");
+        const text = new BoxLayout({ vertical: true, x_expand: true, y_align: ActorAlign.CENTER });
+        text.add_child(this.title);
+        text.add_child(this.more);
+        const box = new BoxLayout({ style_class: "wx-alert-box" });
+        box.add_child(NK.icon("xsi-dialog-warning", 20, "wx-alert-icon"));
+        box.add_child(text);
+        box.add_child(NK.icon("xsi-go-next", 14, "wx-alert-more"));
+        this.button = new Button({ style_class: "nk-card wx-alert", can_focus: true, reactive: true, track_hover: true, x_expand: true, x_fill: true, child: box });
+        this.button.connect("clicked", () => {
+            this.app.ui.menu.close();
+            void this.OpenWindow();
+        });
+        this.item = Block(this.button, "wx-alert-item");
     }
-    SwitchButtonToShow() {
-        var _a;
-        const icon = this.app.Orientation == uiBar_Side.BOTTOM ? "custom-up-arrow-symbolic" : "custom-down-arrow-symbolic";
-        if ((_a = this.hourlyButton) === null || _a === void 0 ? void 0 : _a.actor.child)
-            this.hourlyButton.actor.child.icon_name = icon;
-    }
-    SwitchButtonToHide() {
-        var _a;
-        const icon = this.app.Orientation == uiBar_Side.BOTTOM ? "custom-down-arrow-symbolic" : "custom-up-arrow-symbolic";
-        if ((_a = this.hourlyButton) === null || _a === void 0 ? void 0 : _a.actor.child)
-            this.hourlyButton.actor.child.icon_name = icon;
-    }
-    DisplayErrorMessage(msg) {
-        if (this._timestamp == null)
+    Display(weather, config) {
+        const alerts = (config._showAlerts && weather.alerts) || [];
+        this.item.actor.visible = alerts.length > 0;
+        if (alerts.length == 0)
             return;
-        this._timestamp.label = msg;
-    }
-    Display(weather, provider, config, shouldShowToggle) {
-        var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l;
-        if (this._timestamp == null || this.providerCreditButton == null || ((_c = (_a = this.providerCreditButton) === null || _a === void 0 ? void 0 : (_b = _a.actor).is_finalized) === null || _c === void 0 ? void 0 : _c.call(_b)))
-            return false;
-        let creditLabel = `${_("Powered by")} ${provider.prettyName}`;
-        if (provider.remainingCalls != null) {
-            creditLabel += ` (${provider.remainingCalls})`;
-        }
-        this.providerCreditButton.actor.label = creditLabel;
-        this.providerCreditButton.url = provider.website;
-        const lastUpdatedTime = AwareDateString(weather.date, config._show24Hours, DateTime.local().zoneName);
-        this._timestamp.label = _("As of {lastUpdatedTime}", { "lastUpdatedTime": lastUpdatedTime });
-        if (((_d = weather === null || weather === void 0 ? void 0 : weather.stationInfo) === null || _d === void 0 ? void 0 : _d.distanceFrom) != null) {
-            const stringFormat = {
-                distance: MetreToUserUnits(weather.stationInfo.distanceFrom, config.DistanceUnit).toString(),
-                distanceUnit: this.BigDistanceUnitFor(config.DistanceUnit)
-            };
-            this._timestamp.label += `, ${_("{distance} {distanceUnit} from you", stringFormat)}`;
-        }
-        let tooltipText = "";
-        if (((_e = weather === null || weather === void 0 ? void 0 : weather.stationInfo) === null || _e === void 0 ? void 0 : _e.name) != null)
-            tooltipText = _("Station Name: {stationName}", { stationName: weather.stationInfo.name });
-        if (((_f = weather === null || weather === void 0 ? void 0 : weather.stationInfo) === null || _f === void 0 ? void 0 : _f.area) != null) {
-            tooltipText += ", ";
-            tooltipText += _("Area: {stationArea}", { stationArea: weather.stationInfo.area });
-        }
-        (_g = this.timestampTooltip) === null || _g === void 0 ? void 0 : _g.set_text(tooltipText);
-        if (!shouldShowToggle || config._alwaysShowHourlyWeather)
-            this.HideHourlyToggle();
-        else
-            this.ShowHourlyToggle();
         const levelOrder = ["unknown", "minor", "moderate", "severe", "extreme"];
-        if (config._showAlerts && weather.alerts && weather.alerts.length > 0) {
-            const highestLevel = weather.alerts.reduce((prev, current) => (levelOrder.indexOf(prev.level) > levelOrder.indexOf(current.level)) ? prev : current);
-            (_h = this.warningButtonTooltip) === null || _h === void 0 ? void 0 : _h.set_text(_("{count} weather alert(s)", { count: weather.alerts.length.toString() }));
-            (_j = this.warningButtonIcon) === null || _j === void 0 ? void 0 : _j.set_style("color: " + GetAlertColor(highestLevel.level, this.app.ui.LightTheme));
-            (_k = this.warningButton) === null || _k === void 0 ? void 0 : _k.actor.show();
-        }
-        else {
-            (_l = this.warningButton) === null || _l === void 0 ? void 0 : _l.actor.hide();
-        }
-        return true;
+        const worst = alerts.reduce((a, b) => levelOrder.indexOf(b.level) > levelOrder.indexOf(a.level) ? b : a);
+        this.title.text = worst.title || _("Weather warning");
+        this.button.accessible_name = this.title.text;
+        this.more.text = alerts.length > 1 ? _("Read all {count} warnings", { count: alerts.length.toString() }) : _("Read the warning");
+        NK.setLevel(this.button, levelOrder.indexOf(worst.level) >= 3 ? "bad" : "warn");
     }
-    Destroy() {
+    async OpenWindow() {
         var _a;
-        this.actor.destroy_all_children();
-        (_a = this.timestampTooltip) === null || _a === void 0 ? void 0 : _a.destroy();
-    }
-    Rebuild(config) {
-        this.Destroy();
-        const leftBox = new uiBar_BoxLayout({ vertical: false, y_align: uiBar_Align.MIDDLE });
-        this.warningButtonIcon = new uiBar_Icon({
-            icon_type: uiBar_IconType.SYMBOLIC,
-            icon_size: config.CurrentFontSize + 3,
-            icon_name: "dialog-warning-symbolic",
-        });
-        this.warningButton = new WeatherButton({
-            reactive: true,
-            can_focus: true,
-            child: this.warningButtonIcon
-        });
-        this.warningButtonTooltip = new uiBar_Tooltip(this.warningButton.actor, "");
-        this.warningButton.actor.hide();
-        this.warningButton.actor.connect(SIGNAL_CLICKED, this.WarningClicked);
-        leftBox.add_actor(this.warningButton.actor);
-        leftBox.add_actor(new uiBar_Bin({ width: 5 }));
-        this._timestamp = new uiBar_Button({ label: "Placeholder" });
-        leftBox.add_actor(this._timestamp);
-        this.timestampTooltip = new uiBar_Tooltip(this._timestamp, "");
-        this.actor.add(leftBox, {
-            x_fill: false,
-            x_align: uiBar_Align.START,
-            y_align: uiBar_Align.MIDDLE,
-            y_fill: false,
-            expand: true
-        });
-        this.hourlyButton = new WeatherButton({
-            reactive: true,
-            can_focus: true,
-            child: new uiBar_Icon({
-                icon_type: uiBar_IconType.SYMBOLIC,
-                icon_size: config.CurrentFontSize + 3,
-                icon_name: this.app.Orientation == uiBar_Side.BOTTOM ? "custom-up-arrow-symbolic" : "custom-down-arrow-symbolic",
-                style: "margin: 2px 5px;"
-            }),
-        });
-        this.hourlyButton.actor.connect(SIGNAL_CLICKED, () => this.ToggleClicked.Invoke(this, true));
-        this.actor.add(this.hourlyButton.actor, {
-            x_fill: false,
-            x_align: uiBar_Align.MIDDLE,
-            y_align: uiBar_Align.MIDDLE,
-            y_fill: false,
-            expand: true
-        });
-        if (this.app.GetMaxHourlyForecasts() <= 0) {
-            this.HideHourlyToggle();
-        }
-        this.providerCreditButton = new WeatherButton({ label: _(ELLIPSIS), reactive: true });
-        this.providerCreditButton.actor.connect(SIGNAL_CLICKED, () => OpenUrl(this.providerCreditButton));
-        this.refreshIcon = new uiBar_Icon({
-            icon_name: "refresh-symbolic",
-            icon_type: uiBar_IconType.SYMBOLIC,
-            icon_size: 24,
-        });
-        this.refreshIcon.hide();
-        this.actor.add(this.providerCreditButton.actor, {
-            x_fill: false,
-            x_align: uiBar_Align.END,
-            y_align: uiBar_Align.MIDDLE,
-            y_fill: false,
-            expand: true
-        });
-        this.actor.add(this.refreshIcon, {
-            x_fill: false,
-            x_align: uiBar_Align.END,
-            y_align: uiBar_Align.MIDDLE,
-            y_fill: false,
-        });
-    }
-    BigDistanceUnitFor(unit) {
-        if (unit == "imperial")
-            return _("mi");
-        return _("km");
-    }
-    ShowRefreshIcon() {
-        var _a;
-        (_a = this.refreshIcon) === null || _a === void 0 ? void 0 : _a.show();
-    }
-    HideRefreshIcon() {
-        var _a;
-        (_a = this.refreshIcon) === null || _a === void 0 ? void 0 : _a.hide();
-    }
-    HideHourlyToggle() {
-        var _a;
-        (_a = this.hourlyButton) === null || _a === void 0 ? void 0 : _a.actor.hide();
-    }
-    ShowHourlyToggle() {
-        var _a;
-        (_a = this.hourlyButton) === null || _a === void 0 ? void 0 : _a.actor.show();
-    }
-    async PushAlertWindow(alerts) {
-        const alertWindowPath = this.app.AppletDir + "/AlertsWindow.py";
+        const alerts = (_a = this.app.CurrentData) === null || _a === void 0 ? void 0 : _a.alerts;
+        if (alerts == null)
+            return;
+        const data = alerts.map(alert => (Object.assign(Object.assign({}, alert), { color: GetAlertColor(alert.level, this.app.ui.LightTheme) })));
         logger_Logger.Info("Alerts Window opened.");
-        const result = await SpawnProcess([alertWindowPath, Literal(JSON.stringify(alerts))]);
+        const result = await SpawnProcess([this.app.AppletDir + "/AlertsWindow.py", Literal(JSON.stringify(data))]);
         logger_Logger.Info("Alerts Window closed.");
         if (!result.Success)
             logger_Logger.Error(`Error occurred while opening Alerts Window: ${JSON.stringify(result.ErrorData)}`);
@@ -20837,137 +19642,529 @@ class UIBar {
     }
 }
 
-;// CONCATENATED MODULE: ./src/3_8/ui_elements/uiSeparator.ts
-const { PopupSeparatorMenuItem } = imports.ui.popupMenu;
-class UISeparator {
-    get Actor() {
-        return this.actor.actor;
+;// CONCATENATED MODULE: ./src/3_8/ui_elements/uiHourlyForecasts.ts
+
+const HOURS_AT_FIRST = 8;
+const HOURS_AT_FIRST_WIDE = 13;
+/** The next hours side by side. The first ones are always there, the rest scrolls sideways on demand. */
+class UIHourlyForecasts {
+    constructor(app, menu) {
+        this.app = app;
+        this.columns = [];
+        this.atFirst = HOURS_AT_FIRST;
+        this.expanded = false;
+        this.toggle = NK.button({ label: " ", cls: "nk-quiet wx-hours-toggle", onClick: () => this.Expand(!this.expanded) });
+        this.section = new NK.Section(_("Next hours"), this.toggle);
+        this.row = new BoxLayout({ style_class: "wx-hours" });
+        this.scroll = new ScrollView({ style_class: "wx-hours-scroll", hscrollbar_policy: PolicyType.NEVER, vscrollbar_policy: PolicyType.NEVER });
+        this.scroll.add_actor(this.row);
+        const bar = this.scroll.get_hscroll_bar();
+        bar.connect("scroll-start", () => { menu.passEvents = true; });
+        bar.connect("scroll-stop", () => { menu.passEvents = false; });
+        this.scroll.connect("scroll-event", (owner, event) => {
+            const direction = event.get_scroll_direction();
+            const sign = direction == ScrollDirection.UP ? -1 : direction == ScrollDirection.DOWN ? 1 : 0;
+            if (!this.expanded || sign == 0)
+                return false;
+            this.ScrollTo(bar.get_adjustment().get_value() + sign * 3 * this.ColumnWidth);
+            return true;
+        });
+        this.item = Block(this.scroll, "wx-hours-item");
     }
-    constructor() {
-        this.actor = new PopupSeparatorMenuItem();
-        this.actor.actor.remove_style_class_name("popup-menu-item");
+    get ColumnWidth() {
+        return this.columns.length > 0 ? this.columns[0].box.width : 0;
     }
-    Show() {
-        this.actor.actor.show();
+    BuildColumn() {
+        const column = { data: null };
+        column.box = new BoxLayout({ vertical: true, style_class: "wx-hour", reactive: true });
+        column.time = NK.label("", "wx-hour-time", { x_align: ActorAlign.CENTER });
+        column.icon = new Icon({ icon_size: 22, style_class: "wx-hour-icon" });
+        column.temp = NK.label("", "wx-hour-temp", { x_align: ActorAlign.CENTER });
+        // how likely (or how much) rain is, as a bar and in words
+        column.bar = Painted("wx-hour-bar", (cr, w, h, color) => {
+            color(0.16);
+            Pill(cr, 0, 0, w, h);
+            if (column.fraction > 0) {
+                color(1);
+                Pill(cr, 0, 0, Math.max(h, w * column.fraction), h);
+            }
+        });
+        column.rain = NK.label("", "wx-hour-rain", { x_align: ActorAlign.CENTER });
+        for (const a of [column.time, new Bin({ child: column.icon }), column.temp, column.bar, column.rain])
+            column.box.add_child(a);
+        column.tip = new Tooltip(column.box, "");
+        this.row.add_child(column.box);
+        return column;
     }
-    Hide() {
-        this.actor.actor.hide();
+    Display(weather, config) {
+        var _a;
+        const now = DateTime.utc();
+        const tz = weather.location.timeZone;
+        this.hours = ((_a = weather.hourlyForecasts) !== null && _a !== void 0 ? _a : []).filter(h => h.date.plus({ hours: 1 }) > now).slice(0, this.app.GetMaxHourlyForecasts());
+        while (this.columns.length > this.hours.length)
+            this.columns.pop().box.destroy();
+        while (this.columns.length < this.hours.length)
+            this.columns.push(this.BuildColumn());
+        this.hours.forEach((hour, i) => {
+            var _a, _b, _c;
+            const c = this.columns[i];
+            const midnight = hour.date.hour == 0;
+            c.time.text = midnight ? GetDayName(hour.date, { tz, useTodayTomorrow: false, short: true })
+                : GetHoursMinutes(hour.date, config._show24Hours, tz, config._shortHourlyTime);
+            c.time.change_style_pseudo_class("checked", midnight);
+            SetIcon(c.icon, hour.condition, config);
+            c.temp.text = ShortTemp(hour.temp, config);
+            const chance = (_a = hour.precipitation) === null || _a === void 0 ? void 0 : _a.chance;
+            const volume = (_c = (_b = hour.precipitation) === null || _b === void 0 ? void 0 : _b.volume) !== null && _c !== void 0 ? _c : 0;
+            c.fraction = Math.min(1, chance != null ? chance / 100 : volume / 5);
+            c.rain.text = ChanceText(hour.precipitation) || VolumeText(hour.precipitation, config) || " ";
+            c.bar.queue_repaint();
+            c.tip.set_text(this.TipText(hour, config));
+        });
+        // in dry hours the empty bars would say nothing
+        const wet = this.hours.some(h => ChanceText(h.precipitation) || VolumeText(h.precipitation, config));
+        for (const c of this.columns)
+            c.bar.visible = c.rain.visible = wet;
+        const any = this.hours.length > 0;
+        this.section.actor.visible = this.item.actor.visible = any;
+        this.toggle.visible = !config._alwaysShowHourlyWeather && this.hours.length > this.atFirst;
+        this.Expand(config._alwaysShowHourlyWeather || this.expanded);
+    }
+    TipText(hour, config) {
+        const lines = [hour.condition.main];
+        const wet = [ChanceText(hour.precipitation), VolumeText(hour.precipitation, config)].filter(Boolean).join(", ");
+        if (wet)
+            lines.push(WetName(hour.precipitation) + LocalizedColon(config.currentLocale) + " " + wet);
+        const wind = WindToUserText(hour.wind, config);
+        if (wind != null)
+            lines.push(_("Wind") + LocalizedColon(config.currentLocale) + " " + wind);
+        return lines.join("\n");
+    }
+    Expand(expanded) {
+        this.expanded = expanded && this.columns.length > this.atFirst;
+        this.columns.forEach((c, i) => { c.box.visible = this.expanded || i < this.atFirst; });
+        this.scroll.hscrollbar_policy = this.expanded ? PolicyType.AUTOMATIC : PolicyType.NEVER;
+        SetText(this.toggle, this.expanded ? _("Show fewer") : _("All {count} hours", { count: this.columns.length.toString() }));
+        if (!this.expanded)
+            this.ScrollTo(0, false);
+    }
+    /** Shows the hours of a day, from the morning on; a second click on the same day folds them away. */
+    ShowDay(date) {
+        let index = this.hours.findIndex(h => OnSameDay(h.date, date) && h.date.hour >= 6);
+        if (index < 0)
+            index = this.hours.findIndex(h => OnSameDay(h.date, date));
+        if (index < 0)
+            return;
+        if (this.expanded && this.shownDay === index && this.toggle.visible) {
+            this.shownDay = null;
+            this.Expand(false);
+            return;
+        }
+        this.shownDay = index;
+        this.Expand(true);
+        // the sizes are known after the next layout
+        imports.mainloop.idle_add(() => {
+            if (this.columns.length > index)
+                this.ScrollTo(index * this.ColumnWidth);
+            return false;
+        });
+    }
+    HasDay(date) {
+        return this.hours.some(h => OnSameDay(h.date, date));
+    }
+    ScrollTo(value, animate = true) {
+        const adjustment = this.scroll.get_hscroll_bar().get_adjustment();
+        const [, lower, upper, , , page_size] = adjustment.get_values();
+        value = Math.max(lower, Math.min(value, upper - page_size));
+        if (animate && global.settings.get_boolean("desktop-effects-on-menus"))
+            addTween(adjustment, { value, time: 0.3, transition: "easeOutCubic" });
+        else
+            adjustment.set_value(value);
+    }
+}
+
+;// CONCATENATED MODULE: ./src/3_8/ui_elements/uiForecasts.ts
+
+/** The next days: lines with bars on one scale ("Show forecast vertically"), or cards side by side. */
+class UIForecasts {
+    constructor(app, hourly) {
+        this.app = app;
+        this.hourly = hourly;
+        this.section = new NK.Section(_("Next days"));
+        this.box = new BoxLayout({ style_class: "wx-days" });
+        this.item = Block(this.box, "wx-days-item");
+    }
+    Display(weather, config) {
+        var _a;
+        this.box.destroy_all_children();
+        const { count, lines, across } = this.Layout(weather, config);
+        const days = ((_a = weather.forecasts) !== null && _a !== void 0 ? _a : []).slice(0, count);
+        this.section.actor.visible = this.item.actor.visible = days.length > 0;
+        if (days.length == 0)
+            return;
+        const temps = days.reduce((all, d) => all.concat([d.temp_min, d.temp_max]), []).filter(t => t != null);
+        const scale = { min: Math.min(...temps), max: Math.max(...temps) };
+        const build = day => this.BuildDay(day, scale, weather, config);
+        if (config._verticalOrientation) {
+            for (let i = 0; i < days.length; i += lines) {
+                const column = new BoxLayout({ vertical: true, x_expand: true, style_class: "wx-day-column" });
+                days.slice(i, i + lines).forEach(d => column.add_child(build(d)));
+                this.box.add_child(column);
+            }
+        }
+        else {
+            const grid = new GridLayout({ column_homogeneous: true, column_spacing: 6, row_spacing: 6 });
+            const table = new Widget({ layout_manager: grid, x_expand: true });
+            days.forEach((d, i) => grid.attach(build(d), i % across, Math.floor(i / across), 1, 1));
+            this.box.add_child(table);
+        }
+    }
+    /** Rows and columns from the settings, as far as the menu has room for them. */
+    Layout(weather, config) {
+        var _a, _b;
+        const rows = config._forecastRows, columns = config._forecastColumns;
+        const known = (_b = (_a = weather.forecasts) === null || _a === void 0 ? void 0 : _a.length) !== null && _b !== void 0 ? _b : 0;
+        const count = Math.min(known, this.app.GetMaxForecastDays(), rows * columns);
+        if (config._verticalOrientation) {
+            const lines = Math.max(rows, Math.ceil(count / 2)); // two columns at most
+            return { count, lines, across: 1, wide: count > lines };
+        }
+        const across = Math.min(columns, 8);
+        return { count, lines: 1, across, wide: Math.min(count, across) > 5 };
+    }
+    /** The highest chance of rain among the hours that are known for the day. */
+    DayRain(day, weather) {
+        var _a;
+        const hours = ((_a = weather.hourlyForecasts) !== null && _a !== void 0 ? _a : []).filter(h => h.precipitation && OnSameDay(h.date, day.date));
+        const chance = Math.max(0, ...hours.map(h => { var _a; return (_a = h.precipitation.chance) !== null && _a !== void 0 ? _a : 0; }));
+        return ChanceText({ chance });
+    }
+    BuildDay(day, scale, weather, config) {
+        const lines = config._verticalOrientation;
+        const highFirst = config._temperatureHighFirst;
+        const name = NK.label(GetDayName(day.date, { showDate: config._showForecastDates, tz: weather.location.timeZone }), "wx-day-name");
+        const condition = config._shortConditions ? day.condition.main : day.condition.description;
+        const wind = config._showForecastWind ? WindToUserText(day.wind, config) : null;
+        const about = NK.label([condition, wind].filter(Boolean).join(" · "), "nk-sub");
+        const icon = new Icon({ icon_size: lines ? 22 : 32, style_class: "wx-day-icon", y_align: ActorAlign.CENTER });
+        SetIcon(icon, day.condition, config);
+        const rain = this.DayRain(day, weather);
+        const rainLabel = NK.label(rain, "wx-day-rain");
+        const low = NK.label(ShortTemp(day.temp_min, config), "wx-day-low");
+        const high = NK.label(ShortTemp(day.temp_max, config), "wx-day-high");
+        const box = new BoxLayout({ vertical: !lines, style_class: lines ? "wx-day-line" : "wx-day-card" });
+        if (lines) {
+            const text = new BoxLayout({ vertical: true, style_class: "wx-day-text", y_align: ActorAlign.CENTER });
+            text.add_child(name);
+            text.add_child(about);
+            const range = Painted("wx-day-range", (cr, w, h, color) => {
+                color(0.16);
+                Pill(cr, 0, 0, w, h);
+                const span = scale.max - scale.min;
+                if (day.temp_min == null || day.temp_max == null)
+                    return;
+                let from = span > 0 ? (day.temp_min - scale.min) / span : 0;
+                let to = span > 0 ? (day.temp_max - scale.min) / span : 1;
+                if (highFirst)
+                    [from, to] = [1 - to, 1 - from];
+                const width = Math.max(h, w * (to - from));
+                color(1);
+                Pill(cr, Math.min(w * from, w - width), 0, width, h);
+            });
+            range.x_expand = true;
+            for (const a of [text, icon, rainLabel].concat(highFirst ? [high, range, low] : [low, range, high]))
+                box.add_child(a);
+        }
+        else {
+            const temps = new BoxLayout({ x_align: ActorAlign.CENTER, style_class: "wx-day-temps" });
+            for (const l of highFirst ? [high, low] : [low, high])
+                temps.add_child(l);
+            rainLabel.text = rain || " ";
+            for (const a of [name, about, rainLabel])
+                a.x_align = ActorAlign.CENTER;
+            for (const a of [name, new Bin({ child: icon }), temps, rainLabel, about])
+                box.add_child(a);
+        }
+        const button = new Button({ style_class: "wx-day", x_expand: true, x_fill: true, y_fill: true, track_hover: true, child: box });
+        button.accessible_name = [name.text, condition, low.text, high.text].join(", ");
+        const tip = [about.text];
+        if (rain)
+            tip.push(_("Rain") + LocalizedColon(config.currentLocale) + " " + rain);
+        // Days whose hours are known lead to them; the others are only information
+        button.reactive = button.can_focus = this.hourly.HasDay(day.date);
+        button.remove_style_pseudo_class("insensitive");
+        if (button.reactive) {
+            button.connect("clicked", () => this.hourly.ShowDay(day.date));
+            tip.push(_("Click to see the hours"));
+        }
+        new Tooltip(button, tip.join("\n"));
+        return button;
+    }
+}
+
+;// CONCATENATED MODULE: ./src/3_8/ui_elements/uiDetails.ts
+
+const DETAIL_COLUMNS = 4;
+/** Values that matter less often: name above, value below, four in a line. */
+class UIDetails {
+    constructor(app) {
+        this.app = app;
+        this.grid = new GridLayout({ column_homogeneous: true, row_spacing: 8, column_spacing: 8 });
+        this.box = new Widget({ layout_manager: this.grid, style_class: "nk-card wx-details", x_expand: true });
+        this.item = Block(this.box, "wx-details-item");
+    }
+    Display(weather, config) {
+        var _a;
+        this.box.destroy_all_children();
+        const cells = [];
+        const add = (name, value, more = {}) => { if (value)
+            cells.push(Object.assign({ name, value }, more)); };
+        if (weather.humidity != null)
+            add(_("Humidity"), PercentToLocale(weather.humidity));
+        if (((_a = weather.wind) === null || _a === void 0 ? void 0 : _a.speed) != null && weather.wind.degree != null) {
+            const unit = WindSpeedUnitToText(config.WindSpeedUnit);
+            const speed = MPStoUserUnits(weather.wind.speed, config.WindSpeedUnit) + (unit != null ? " " + unit : "");
+            const direction = CompassDirectionText(weather.wind.degree);
+            if (config._displayWindAsText)
+                add(_("Wind"), (direction != null ? _(direction) + " " : "") + speed);
+            else
+                add(_("Wind"), speed, { icon: CompassDirection(weather.wind.degree), tip: direction != null ? _(direction) : "" });
+        }
+        if (weather.pressure != null)
+            add(_("Pressure"), PressToUserUnits(weather.pressure, config._pressureUnit) + " " + _(config._pressureUnit));
+        if (weather.uvIndex != null && config._uvIndex) {
+            const uv = Math.round(weather.uvIndex);
+            const [word, tip] = uv < 3 ? [_("low"), "Low Risk of Harm from sun exposure, UV Index: {uvIndex}"]
+                : uv < 6 ? [_("medium"), "Moderate Risk of Harm from sun exposure, UV Index: {uvIndex}"]
+                    : uv < 8 ? [_("high"), "High Risk of Harm from sun exposure, UV Index: {uvIndex}"]
+                        : uv < 11 ? [_("very high"), "Very High of Harm from sun exposure, Risk UV Index: {uvIndex}"]
+                            : [_("extreme"), "Extreme Risk of Harm from sun exposure, UV Index: {uvIndex}"];
+            add(_("UV index"), `${uv} ${word}`, { tip: _(tip, { uvIndex: uv.toString() }), level: uv >= 8 ? "warn" : "" });
+        }
+        if (config._showSunrise && weather.sunrise != null && weather.sunset != null) {
+            add(_("Sunrise"), GetHoursMinutes(weather.sunrise, config._show24Hours, weather.location.timeZone));
+            add(_("Sunset"), GetHoursMinutes(weather.sunset, config._show24Hours, weather.location.timeZone));
+        }
+        if (weather.dewPoint != null)
+            add(_("Dew Point"), TempToUserConfig(weather.dewPoint, config));
+        const extra = weather.extra_field;
+        if (extra != null && extra.type != "temperature") // a temperature ("Feels like") is at the top
+            add(_(extra.name), extra.type == "percent" ? PercentToLocale(extra.value) : _(extra.value));
+        cells.forEach((c, i) => this.grid.attach(this.BuildCell(c), i % DETAIL_COLUMNS, Math.floor(i / DETAIL_COLUMNS), 1, 1));
+        this.item.actor.visible = cells.length > 0;
+    }
+    BuildCell({ name, value, icon, tip, level }) {
+        const cell = new BoxLayout({ vertical: true, x_expand: true, style_class: "wx-cell", reactive: true });
+        cell.add_child(NK.label(name, "nk-sub"));
+        const line = new BoxLayout({ style_class: "wx-cell-line" });
+        if (icon)
+            line.add_child(NK.icon(icon, 13, "wx-cell-icon"));
+        line.add_child(NK.label(value, "nk-row-value wx-cell-value", { x_expand: true }));
+        cell.add_child(line);
+        if (level)
+            NK.setLevel(cell, level);
+        new Tooltip(cell, tip || `${name}: ${value}`);
+        return cell;
+    }
+}
+
+;// CONCATENATED MODULE: ./src/3_8/ui_elements/uiBar.ts
+
+/** The quiet last line: how old this is (click: load again), who it comes from, settings. */
+class UIBar {
+    constructor(app) {
+        this.app = app;
+        this.updatedAt = null;
+        const box = new BoxLayout({ style_class: "nk-footer" });
+        this.refresh = NK.button({ label: _("Refresh"), icon: "xsi-view-refresh", cls: "nk-quiet", onClick: () => {
+                this.ShowRefreshing();
+                void this.app.Refresh().then(() => this.HideRefreshing());
+            } });
+        this.refreshTip = new Tooltip(this.refresh, _("Refresh"));
+        this.credit = NK.button({ label: " ", cls: "nk-quiet wx-credit", onClick: () => OpenPage(this.app, this.credit) });
+        this.creditTip = new Tooltip(this.credit, "");
+        this.settings = NK.button({ icon: "xsi-preferences", tip: _("Settings"), cls: "nk-quiet", onClick: () => {
+                this.app.ui.menu.close();
+                this.app.configureApplet();
+            } });
+        for (const a of [this.refresh, new Widget({ x_expand: true }), this.credit, this.settings])
+            box.add_child(a);
+        this.item = Block(box, "nk-footer-item");
+        this.credit.hide();
+    }
+    Display(weather, provider, config) {
+        SetText(this.credit, provider.prettyName);
+        this.credit.url = provider.website;
+        this.creditTip.set_text(`${_("Powered by")} ${provider.prettyName}` + (provider.remainingCalls != null ? ` (${provider.remainingCalls})` : ""));
+        this.credit.show();
+        const tip = [_("Refresh"), _("As of {lastUpdatedTime}", { lastUpdatedTime: AwareDateString(weather.date, config._show24Hours, DateTime.local().zoneName) })];
+        const station = weather.stationInfo;
+        if ((station === null || station === void 0 ? void 0 : station.distanceFrom) != null)
+            tip.push(_("{distance} {distanceUnit} from you", { distance: MetreToUserUnits(station.distanceFrom, config.DistanceUnit).toString(),
+                distanceUnit: config.DistanceUnit == "imperial" ? _("mi") : _("km") }));
+        if ((station === null || station === void 0 ? void 0 : station.name) != null)
+            tip.push(_("Station Name: {stationName}", { stationName: station.name }));
+        if ((station === null || station === void 0 ? void 0 : station.area) != null)
+            tip.push(_("Area: {stationArea}", { stationArea: station.area }));
+        this.refreshTip.set_text(tip.join("\n"));
+        this.problem = null;
+        this.ShowAge();
+    }
+    /** "Updated 5 min ago"; set whenever the menu opens or the data changes, so no timer is needed. */
+    ShowAge() {
+        if (this.refreshing)
+            return;
+        const minutes = this.updatedAt == null ? null : Math.floor((Date.now() - this.updatedAt) / 60000);
+        const age = minutes == null ? _("Refresh") : minutes < 1 ? _("Updated just now") : _("Updated {age} ago", { age: NK.duration(minutes) });
+        SetText(this.refresh, this.problem ? `${this.problem} · ${age}` : age);
+        NK.setLevel(this.refresh, this.problem ? "warn" : "");
+    }
+    ShowProblem(text) {
+        this.problem = text;
+        this.ShowAge();
+    }
+    ShowRefreshing() {
+        this.refreshing = true;
+        SetText(this.refresh, _("Updating…"));
+    }
+    HideRefreshing() {
+        this.refreshing = false;
+        this.ShowAge();
     }
 }
 
 ;// CONCATENATED MODULE: ./src/3_8/ui.ts
 
-
-
-
-
-
-
-const { PopupMenuManager } = imports.ui.popupMenu;
-const { IconType: ui_IconType } = imports.gi.St;
-const { AppletPopupMenu } = imports.ui.applet;
-const { themeManager } = imports.ui.main;
-const { SignalManager } = imports.misc.signalManager;
-const STYLE_WEATHER_MENU = 'weather-menu';
 class UI {
     get LightTheme() {
         return this.lightTheme;
     }
     constructor(app, orientation) {
-        this.lightTheme = false;
-        this.noHourlyWeather = false;
-        this.OnConfigChanged = (config, confChange, data) => {
-            if (this.App.Provider == null)
-                return;
-            this.Display(data, config, this.App.Provider);
-        };
-        this.ToggleHourlyWeather = async () => {
-            if (this.HourlyWeather.Toggled) {
-                await this.HideHourlyWeather();
-            }
-            else {
-                await this.ShowHourlyWeather();
-            }
-        };
         this.OnThemeChanged = () => {
-            void this.HideHourlyWeather();
-            const newThemeIsLight = this.IsLightTheme();
-            if (newThemeIsLight != this.lightTheme) {
-                this.lightTheme = newThemeIsLight;
-            }
+            this.lightTheme = this.IsLightTheme();
             void this.App.Refresh({ rebuild: true });
         };
-        this.PopupMenuToggled = async (caller, data) => {
-            if (data == false) {
-                await delay(100);
-                void this.HideHourlyWeather();
+        this.OnMenuToggled = (menu, open) => {
+            if (open) {
+                this.Bar.ShowAge();
+                this.CurrentWeather.FitCondition(); // sizes are known only once the menu is shown
             }
+            else if (!this.App.config._alwaysShowHourlyWeather)
+                this.HourlyWeather.Expand(false);
         };
         this.App = app;
         this.menuManager = new PopupMenuManager(this.App);
         this.menu = new AppletPopupMenu(this.App, orientation);
-        this.menu.box.add_style_class_name(STYLE_WEATHER_MENU);
-        logger_Logger.Debug("Popup Menu applied classes are: " + this.menu.box.get_style_class_name());
+        this.menu.box.add_style_class_name("nk-menu");
+        this.menu.box.add_style_class_name("wx-menu");
         this.menuManager.addMenu(this.menu);
-        this.menuManager._signals.connect(this.menu, "open-state-changed", this.PopupMenuToggled, this);
         this.signals = new SignalManager();
         this.lightTheme = this.IsLightTheme();
         this.BuildPopupMenu();
-        this.signals.connect(themeManager, 'theme-set', this.OnThemeChanged, this);
-        this.App.config.AlwaysShowHourlyWeatherChanged.Subscribe(this.App.AfterRefresh(this.OnConfigChanged));
+        this.signals.connect(this.menu, "open-state-changed", this.OnMenuToggled);
+        this.signals.connect(themeManager, "theme-set", this.OnThemeChanged);
+        const config = this.App.config;
+        const redisplay = this.App.AfterRefresh((conf, value, data) => {
+            if (this.App.Provider != null)
+                this.Display(data, config, this.App.Provider);
+        });
+        for (const changed of [config.ShowSunriseChanged, config.DisplayWindAsTextChanged, config.WindSpeedUnitChanged,
+            config.ImmediatePrecipChanged, config.PrecipOutlookChanged, config.LocationLabelOverrideChanged,
+            config.PressureUnitChanged, config.UV_IndexChanged, config.ShowForecastDatesChanged,
+            config.TemperatureHighFirstChanged, config.ShowForecastWindChanged, config.ForecastDaysChanged,
+            config.ShortHourlyTimeChanged, config.AlwaysShowHourlyWeatherChanged])
+            changed.Subscribe(redisplay);
+        config.LocStore.StoreChanged.Subscribe(() => this.CurrentWeather.ShowSelectors());
     }
     Toggle() {
-        if (!this.noHourlyWeather && this.App.config._alwaysShowHourlyWeather) {
-            if (this.menu.isOpen) {
-                this.menu.close(true);
-            }
-            else {
-                this.menu.open(false);
-                void this.ShowHourlyWeather(false);
-                this.menu.close(false);
-                this.menu.open(true);
-            }
-        }
-        else {
-            if (this.HourlyWeather.Toggled && !this.menu.isOpen)
-                void this.HideHourlyWeather(false);
-            this.menu.toggle();
-        }
+        this.menu.toggle();
     }
-    Rebuild(config) {
-        this.ShowLoadingUi();
-        this.App.config.textColorStyle = this.GetTextColorStyle();
-        this.App.config.ForegroundColor = this.ForegroundColor();
-        this.CurrentWeather.Rebuild(config, this.App.config.textColorStyle);
-        this.HourlyWeather.Rebuild(config, this.App.config.textColorStyle);
-        this.FutureWeather.Rebuild(config, this.App.config.textColorStyle);
-        this.Bar.Rebuild(config);
+    BuildPopupMenu() {
+        this.CurrentWeather = new CurrentWeather(this.App);
+        this.Alerts = new UIAlerts(this.App);
+        this.HourlyWeather = new UIHourlyForecasts(this.App, this.menu);
+        this.FutureWeather = new UIForecasts(this.App, this.HourlyWeather);
+        this.Details = new UIDetails(this.App);
+        this.Bar = new UIBar(this.App);
+        this.state = new NK.Empty("xsi-weather-few-clouds", " ", " ");
+        this.stateIcon = this.state.title.get_parent().get_first_child().child;
+        this.retry = NK.button({ label: _("Try again"), icon: "xsi-view-refresh", onClick: () => {
+                this.ShowLoadingUi();
+                void this.App.Refresh({ rebuild: true });
+            } });
+        this.retryItem = Block(new Bin({ child: this.retry }), "wx-retry-item");
+        this.weatherItems = [this.CurrentWeather.item, this.Alerts.item, this.HourlyWeather.section.item, this.HourlyWeather.item,
+            this.FutureWeather.section.item, this.FutureWeather.item, this.Details.item];
+        for (const item of this.weatherItems.concat([this.state.item, this.retryItem, this.Bar.item]))
+            this.menu.addMenuItem(item);
     }
-    UpdateIconType(iconType) {
-        if (iconType == ui_IconType.FULLCOLOR && this.App.config._useCustomMenuIcons)
+    ShowState(icon, title, hint, canRetry) {
+        if (this.destroyed)
             return;
-        this.CurrentWeather.UpdateIconType(iconType);
-        this.FutureWeather.UpdateIconType(iconType);
-        this.HourlyWeather.UpdateIconType(iconType);
+        for (const item of this.weatherItems)
+            item.actor.hide();
+        NK.setIcon(this.stateIcon, icon);
+        this.state.title.text = title;
+        NK.show(this.state.hint, hint);
+        this.state.actor.show();
+        this.retryItem.actor.visible = canRetry;
+        this.Bar.refresh.hide(); // "Try again" does the same
     }
-    DisplayErrorMessage(msg) {
-        this.Bar.DisplayErrorMessage(msg);
+    ShowLoadingUi() {
+        this.ShowState("xsi-weather-few-clouds", _("Loading current weather ..."), "", false);
+    }
+    Rebuild() {
+        this.ShowLoadingUi();
+    }
+    /** Nothing can be shown: say what is wrong and what to do. */
+    DisplayErrorMessage(msg, title) {
+        this.ShowState("xsi-dialog-warning", title || _("No weather at the moment"), msg, true);
+    }
+    /** The weather shown is getting old, but it is still better than none. */
+    DisplayStale(msg) {
+        if (this.destroyed)
+            return;
+        if (this.App.CurrentData == null)
+            this.DisplayErrorMessage(msg);
+        else
+            this.Bar.ShowProblem(_("Could not update"));
     }
     Display(weather, config, provider) {
-        this.CurrentWeather.Display(weather, config);
-        this.FutureWeather.Display(weather, config);
-        const shouldShowToggle = this.HourlyWeather.Display(weather.hourlyForecasts, config, weather.location.timeZone);
-        this.noHourlyWeather = !shouldShowToggle;
-        if (!shouldShowToggle)
-            void this.ForceHideHourlyWeather();
-        this.Bar.Display(weather, provider, config, shouldShowToggle);
-        return true;
+        if (this.destroyed)
+            return true;
+        try {
+            this.state.actor.hide();
+            this.retryItem.actor.hide();
+            this.CurrentWeather.item.actor.show();
+            this.CurrentWeather.Display(weather, config);
+            this.Alerts.Display(weather, config);
+            const wide = this.FutureWeather.Layout(weather, config).wide;
+            this.menu.box[wide ? "add_style_class_name" : "remove_style_class_name"]("wx-wide");
+            this.HourlyWeather.atFirst = wide ? HOURS_AT_FIRST_WIDE : HOURS_AT_FIRST;
+            this.HourlyWeather.Display(weather, config);
+            this.FutureWeather.Display(weather, config);
+            this.Details.Display(weather, config);
+            this.Bar.refresh.show();
+            this.Bar.Display(weather, provider, config);
+            return true;
+        }
+        catch (e) {
+            if (e instanceof Error)
+                logger_Logger.Error("DisplayWeatherError: " + e.message, e);
+            this.App.ShowError({ type: "hard", detail: "unknown", message: _("Forecast parsing failed, see logs for more details."), userError: false });
+            return false;
+        }
+    }
+    MarkUpdated() {
+        this.Bar.updatedAt = Date.now();
     }
     ShowRefreshIcon() {
-        this.Bar.ShowRefreshIcon();
+        if (!this.destroyed)
+            this.Bar.ShowRefreshing();
     }
     HideRefreshIcon() {
-        this.Bar.HideRefreshIcon();
+        if (!this.destroyed)
+            this.Bar.HideRefreshing();
     }
     IsLightTheme() {
         const color = this.menu.actor.get_theme_node().get_color("color");
@@ -20976,74 +20173,10 @@ class UI {
         logger_Logger.Debug("Theme is Light: " + (luminance > 0.5));
         return (luminance > 0.5);
     }
-    ForegroundColor() {
-        return this.menu.actor.get_theme_node().get_foreground_color();
-    }
-    GetTextColorStyle() {
-        let hexColor = null;
-        if (this.lightTheme) {
-            hexColor = ShadeHexColor(this.ForegroundColor().to_string().slice(0, 7), -0.40);
-        }
-        return "color: " + hexColor;
-    }
-    BuildPopupMenu() {
-        this.CurrentWeather = new CurrentWeather(this.App);
-        this.FutureWeather = new UIForecasts(this.App);
-        this.HourlyWeather = new UIHourlyForecasts(this.App, this.menu);
-        this.FutureWeather.DayClicked.Subscribe((s, e) => this.OnDayClicked(s, e));
-        this.Bar = new UIBar(this.App);
-        this.Bar.ToggleClicked.Subscribe(this.ToggleHourlyWeather);
-        this.ForecastSeparator = new UISeparator();
-        this.HourlySeparator = new UISeparator();
-        this.BarSeparator = new UISeparator();
-        this.HourlySeparator.Hide();
-        this.menu.box.add(this.CurrentWeather.actor);
-        this.menu.box.add(this.HourlySeparator.Actor);
-        this.menu.box.add(this.HourlyWeather.actor);
-        this.menu.box.add(this.ForecastSeparator.Actor);
-        this.menu.box.add(this.FutureWeather.actor);
-        this.menu.box.add(this.BarSeparator.Actor);
-        this.menu.box.add(this.Bar.Actor);
-    }
-    ShowLoadingUi() {
-        this.CurrentWeather.Destroy();
-        this.FutureWeather.Destroy();
-        this.Bar.Destroy();
-        this.CurrentWeather.actor.add_actor(Label({
-            text: _('Loading current weather ...')
-        }));
-        this.FutureWeather.actor.set_child(Label({
-            text: _('Loading future weather ...')
-        }));
-    }
-    async OnDayClicked(sender, date) {
-        const wasOpen = this.HourlyWeather.Toggled;
-        if (!wasOpen)
-            await this.ShowHourlyWeather();
-        const newIndex = this.HourlyWeather.DateToScrollIndex(date);
-        if (wasOpen && newIndex == this.HourlyWeather.CurrentScrollIndex) {
-            await this.HideHourlyWeather();
-            return;
-        }
-        if (newIndex != null)
-            this.HourlyWeather.ScrollTo(newIndex, wasOpen);
-    }
-    async ShowHourlyWeather(animate = true) {
-        this.HourlySeparator.Show();
-        this.Bar.SwitchButtonToHide();
-        await this.HourlyWeather.Show(this.menu.actor.width, animate);
-    }
-    async HideHourlyWeather(animate = true) {
-        if (this.App.config._alwaysShowHourlyWeather) {
-            this.HourlyWeather.ResetScroll();
-            return;
-        }
-        await this.ForceHideHourlyWeather(animate);
-    }
-    async ForceHideHourlyWeather(animate = true) {
-        this.HourlySeparator.Hide();
-        this.Bar.SwitchButtonToShow();
-        await this.HourlyWeather.Hide(animate);
+    Destroy() {
+        this.destroyed = true; // an answer may still be on its way
+        this.signals.disconnectAllSignals();
+        this.menu.destroy();
     }
 }
 
@@ -21272,6 +20405,7 @@ class WeatherApplet extends TextIconApplet {
                 return RefreshState.DisplayFailure;
             }
             this.currentWeatherInfo = weatherInfo;
+            this.ui.MarkUpdated();
             if (this.config._runScript)
                 void this.SendCommand();
             return RefreshState.Success;
@@ -21435,6 +20569,7 @@ The contents of the file saved from the applet help page goes here
         this.loop.Stop();
         this.config.Destroy();
         Event.DisconnectAll();
+        this.ui.Destroy();
     }
     on_applet_clicked() {
         this.ui.Toggle();
@@ -21510,7 +20645,7 @@ The contents of the file saved from the applet help page goes here
         this.set_applet_label(title);
         this.set_applet_tooltip("Click to open");
         this.set_applet_icon_name("weather-severe-alert");
-        this.ui.DisplayErrorMessage(msg);
+        this.ui.DisplayErrorMessage(msg, title);
     }
     ;
     ShowError(error) {
@@ -21527,6 +20662,7 @@ The contents of the file saved from the applet help page goes here
             this.DisplayHardError(this.errMsg[error.detail], (_a = error.message) !== null && _a !== void 0 ? _a : "");
         }
         if (error.type == "soft") {
+            this.ui.DisplayStale(_("Could not update weather for a while...\nare you connected to the internet?"));
             if (this.loop.IsDataTooOld()) {
                 this.set_applet_tooltip("Click to open");
                 this.set_applet_icon_name("weather-severe-alert");
