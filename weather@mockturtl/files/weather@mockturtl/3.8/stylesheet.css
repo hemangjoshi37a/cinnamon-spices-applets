@@ -43,12 +43,12 @@
 .nk-empty { spacing: 6px; }
 .nk-empty-icon { icon-size: 32px; color: rgba(214, 224, 238, 0.5); }
 .nk-empty-title { font-size: 1.1em; font-weight: bold; }
-.nk-empty-hint { color: rgba(214, 224, 238, 0.74); max-width: 280px; }
+.nk-empty-hint { text-align: center; color: rgba(214, 224, 238, 0.74); max-width: 280px; }
 .popup-menu-item.nk-item.nk-footer-item { padding: 6px 5px 0 5px; }
 .nk-footer { spacing: 4px; }
 .nk-card { padding: 10px 12px; border-radius: 12px; background-color: rgba(255, 255, 255, 0.05); }
 /* Weather: sizes and neutral colours; the theme adds its accents to the same classes */
-.wx-menu { width: 480px; }
+.wx-menu { width: 488px; }
 .wx-menu .popup-menu-item.nk-item.wx-now-item { padding: 4px 12px 8px 10px; }
 .wx-now { width: 448px; spacing: 6px; }
 .wx-place-row { spacing: 2px; min-height: 36px; }
@@ -98,7 +98,7 @@
 .wx-menu .popup-menu-item.nk-item.wx-retry-item { padding: 0 20px 14px 20px; }
 .wx-credit { max-width: 190px; }
 /* many days side by side */
-.wx-wide { width: 760px; }
+.wx-wide { width: 768px; }
 .wx-wide .wx-days { width: 720px; }
 .wx-wide .wx-alert-box { width: 694px; }
 .wx-wide .wx-hours-scroll { width: 720px; }
