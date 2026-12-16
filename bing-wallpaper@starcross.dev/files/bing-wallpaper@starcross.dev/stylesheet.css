@@ -43,7 +43,7 @@
 .nk-empty { spacing: 6px; }
 .nk-empty-icon { icon-size: 32px; color: rgba(214, 224, 238, 0.5); }
 .nk-empty-title { font-size: 1.1em; font-weight: bold; }
-.nk-empty-hint { color: rgba(214, 224, 238, 0.74); max-width: 280px; }
+.nk-empty-hint { text-align: center; color: rgba(214, 224, 238, 0.74); max-width: 280px; }
 .popup-menu-item.nk-item.nk-footer-item { padding: 6px 5px 0 5px; }
 .nk-footer { spacing: 4px; }
 .nk-card { padding: 10px 12px; border-radius: 12px; background-color: rgba(255, 255, 255, 0.05); }
